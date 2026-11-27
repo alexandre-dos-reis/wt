@@ -55,10 +55,28 @@ mise install                      # caddy, bun, gh, jq
 sudo nixos-rebuild switch         # after importing nixos/wt-dns.nix
 ```
 
-`nixos/wt-dns.nix` carries the wildcard line and the one sysctl the edge needs
+`nixos/wt-dns.nix` carries the wildcard line. `nixos/wt-edge.nix` carries the
+edge itself plus the one sysctl it needs
 (`net.ipv4.ip_unprivileged_port_start = 0`, so Caddy can bind `:443` as your
-user). `nixos/wt-edge.nix` makes the edge survive a reboot; `wt init` starts it
-on demand either way.
+user).
+
+The edge is a **lingering** systemd *user* service, and the lingering is the
+point: without it a user manager starts at first login and stops at the last
+logout, so the service would not survive a reboot. With it, the edge starts at
+boot with no session open and restarts on failure — set and forget.
+
+It is deliberately not `services.caddy`. A system service runs as the `caddy`
+user and so cannot reach the sockets at all: per-checkout proxies bind under
+`$XDG_RUNTIME_DIR`, which is mode 0700 and yours, and Caddy creates its sockets
+mode 0200 — so sharing the directory would not be enough either, and every
+project would have to bind `|0660` and share a group. It would also mint
+certificates from a different authority, since Caddy's local CA lives in its
+data directory. `linger` was the only thing a system service was wanted for.
+
+Nothing in your machine config needs to know which projects exist: it supervises
+a Caddy reading `~/.config/caddy/Caddyfile`, and `wt init` registers a project by
+writing one file into that directory's `conf.d`. If the service is present `wt`
+uses it; if not, it starts an unsupervised Caddy itself.
 
 ## Try it without touching a real project
 

@@ -10,7 +10,10 @@
 # Everything project-specific lives in the project's own `.wt.sh`.
 set -euo pipefail
 
-WT_HOME="${XDG_CONFIG_HOME:-$HOME/.config}/wt"
+# ~/.config/caddy, not a directory of our own: a machine may already supervise a
+# caddy reading this (a lingering systemd user service), and then registering a
+# project is writing one file into its conf.d and reloading it.
+WT_HOME="${XDG_CONFIG_HOME:-$HOME/.config}/caddy"
 EDGE_CADDYFILE="$WT_HOME/Caddyfile"
 CONF_D="$WT_HOME/conf.d"
 EDGE_ADMIN="${WT_EDGE_ADMIN:-localhost:2019}"
@@ -194,10 +197,15 @@ EOF
   if edge_running; then
     caddy reload --config "$EDGE_CADDYFILE" --address "$EDGE_ADMIN"
     note "edge reloaded"
+  elif systemctl --user cat caddy.service >/dev/null 2>&1; then
+    # Supervised already: starting our own copy would leave two processes
+    # competing for :443, one of which nothing would restart.
+    systemctl --user start caddy || die "systemctl --user start caddy failed"
+    note "started the caddy user service"
   else
     caddy start --config "$EDGE_CADDYFILE" >/dev/null 2>&1 \
       || die "edge failed to start — run: caddy run --config $EDGE_CADDYFILE"
-    note "edge started on :$EDGE_PORT"
+    note "edge started on :$EDGE_PORT (unsupervised — see nixos/wt-edge.nix)"
   fi
 }
 

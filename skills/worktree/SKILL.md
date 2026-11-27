@@ -34,7 +34,7 @@ in the background, never as a step you wait on.
   `wt` generates per checkout. Read `$DOMAIN`, `$PORT`, `$<SERVICE>_URL` from
   the environment. A port written into a config file will be wrong in every
   other worktree.
-- **Do not edit `.wt/`, `.wt/env.sh`, or `~/.config/wt/conf.d/`.** They are
+- **Do not edit `.wt/`, `.wt/env.sh`, or `~/.config/caddy/conf.d/`.** They are
   generated. Change `.wt.sh` instead, which is the project's own config.
 - **Shared services are shared.** One postgres, one object store; a branch gets
   its own database name or key prefix through `WT_NAMESPACED`. Do not start a
