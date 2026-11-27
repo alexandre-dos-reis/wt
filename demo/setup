@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Build a throwaway repo from example/ with two branches that differ by one
+# line, so the demo can show branch -> URL without touching a real project.
+#
+# A separate repo on purpose: `git worktree add` operates on the repo it is run
+# in, and example/ is tracked by *this* repo.
+set -euo pipefail
+
+DEMO=${1:-/tmp/wt-demo}
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+
+rm -rf "$DEMO"
+mkdir -p "$DEMO"
+cp -r "$HERE/example/." "$DEMO/"
+cd "$DEMO"
+
+cat > .gitignore <<'GI'
+node_modules/
+.worktrees/
+.wt/
+GI
+
+git init -q
+git add -A
+git -c user.email=demo@example.com -c user.name=demo commit -qm "the demo app"
+
+BASE=$(git branch --show-current)
+
+# One line apart, which is what makes the two branches visibly different.
+for pair in "feat/blue #2563eb" "feat/red #dc2626"; do
+  set -- $pair
+  git checkout -q -b "$1" "$BASE"
+  sed -i "s/^const COLOUR = .*/const COLOUR = \"$2\";/" src/main.js
+  git add -A
+  git -c user.email=demo@example.com -c user.name=demo commit -qm "$1: $2"
+  git checkout -q "$BASE"
+done
+
+echo "demo repo at $DEMO with branches: feat/blue, feat/red"
+echo
+echo "next:"
+echo "  cd $DEMO"
+echo "  wt init          # edge + main checkout, trusts the CA once"
+echo "  wt up feat/blue"
+echo "  wt up feat/red"
+echo "  wt dev feat/blue   # in one terminal"
+echo "  wt dev feat/red    # in another"
+echo "  open https://feat-blue.app.wt-demo.localhost"

@@ -1,0 +1,11 @@
+#:schema https://mise.jdx.dev/schema/mise.json
+# The tools wt shells out to. wt itself is a bash script and needs nothing built.
+
+[tools]
+caddy = "2.11.9"  # the edge, and each checkout's own proxy
+bun = "1.4.4"     # the example app
+gh = "2.84.0"     # resolves a PR number to its branch
+jq = "1.8.2"
+
+[env]
+_.path = ["."]    # puts `wt` on PATH inside this project

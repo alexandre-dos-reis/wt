@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Run this checkout: its own proxy on the branch socket, and vite behind it.
+# `wt dev` sources .wt/env.sh before calling this, so DOMAIN, PORT and WT_SOCK
+# are already the branch's.
+set -euo pipefail
+: "${WT_SOCK:?run this through 'wt dev', not directly}"
+
+[ -d node_modules ] || bun install
+
+# Refuse to start a second copy of this branch. The socket path is shared, so
+# the trap below would unlink the *running* instance's socket on the way out of
+# this one -- the edge then gets ECONNREFUSED on every new connection while the
+# orphaned process keeps serving whatever it already had open.
+if ss -ltnH "sport = :$PORT" 2>/dev/null | grep -q .; then
+  echo "wt: $WT_SLUG is already running on :$PORT" >&2
+  exit 1
+fi
+
+rm -f "$WT_SOCK"
+caddy run --config Caddyfile &
+caddy_pid=$!
+# Safe to unlink unconditionally only because of the guard above.
+trap 'kill $caddy_pid 2>/dev/null || true; rm -f "$WT_SOCK"' EXIT
+
+export VITE_WT_SLUG="$WT_SLUG"
+echo "  $WT_SLUG -> https://$DOMAIN  (vite on :$PORT, socket $WT_SOCK)"
+bun run vite --port "$PORT" --strictPort
