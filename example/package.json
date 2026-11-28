@@ -1,6 +1,0 @@
-{
-  "name": "wt-demo",
-  "private": true,
-  "type": "module",
-  "devDependencies": { "vite": "^7.1.5" }
-}
