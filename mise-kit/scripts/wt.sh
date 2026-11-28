@@ -22,6 +22,7 @@ owns() { grep -qxF "# $PWD" "$1" 2>/dev/null; }
 setup() {
   local file routes
   [ -n "$APP_BRANCH" ] || die "HEAD détaché"
+  case $PGDATABASE in postgres|template0|template1) die "nom de branche réservé par Postgres : $APP_BRANCH" ;; esac
   file=$(route_file)
   # réserver le nom AVANT de toucher à la base : feat/x et feat-x donnent le même
   lock
@@ -32,7 +33,7 @@ setup() {
   fi
   unlock
   mise run app:setup
-  mise daemons start          # avant les routes : échoue si un port est occupé
+  mise daemons start apps     # avant les routes : échoue si un port est occupé
   routes=$(mise run caddy:routes)
   lock
   printf '# %s\n%s\n' "$PWD" "$routes" > "$file"

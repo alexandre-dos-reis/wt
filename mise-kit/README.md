@@ -3,7 +3,7 @@
     navigateur -> dnsmasq (*.my-project = 127.0.0.1)
                -> Caddy :443 (TLS interne) -> 127.0.0.1:<port du worktree>
     mise + pitchfork : daemons de chaque worktree
-    1 seul Postgres (daemon_provider) : 1 base par worktree
+    1 instance Postgres par projet : 1 base par worktree
 
 pitchfork a son propre proxy, mais ses noms sont `<daemon>.<worktree>.<projet>`
 (sans partie worktree sur le checkout principal). Pour obtenir
@@ -16,11 +16,6 @@ Prérequis : mise récent (testé : 2026.11.14), la commande `caddy`, git, curl.
 Les daemons de mise sont **expérimentaux**.
 
 ### ~/.config/mise/config.toml (fusionner avec l'existant)
-
-    [daemon_providers.local-postgres]
-    preset = "postgres"
-    version = "18"
-    port = 5432        # prenez 5433 si un Postgres tourne déjà
 
     [env]   # seulement si les valeurs par défaut de mise.toml ne conviennent pas
     CADDYFILE = "/etc/caddy/Caddyfile"             # votre Caddyfile
@@ -109,11 +104,19 @@ branche part du commit courant ; une branche présente sur `origin` est suivie
 si elle a déjà été récupérée par `git fetch`.
 Après un redémarrage de la machine : `mise run wt:setup` dans chaque worktree.
 
-La base reprend le nom de la branche, précédé du projet :
-`feat/login` donne `my_project_feat_login`. Au-delà de 63 caractères, le nom est
-tronqué avec un hash. La tâche `db:create` la crée au démarrage si besoin.
-Si le port du serveur Postgres n'est pas 5432, ajoutez `PG_SERVER_URL` sous
-`[env]` dans la config globale (`postgresql://postgres@127.0.0.1:<port>`).
+Chaque projet a **sa propre instance Postgres**, déclarée dans son `mise.toml`
+(`[daemons.postgres]`). Seul le checkout principal la démarre ; ses données lui
+sont rattachées. Les worktrees y créent leurs bases. Donnez à chaque projet un
+`port` différent. `mise daemons stop` dans le checkout principal arrête aussi
+Postgres, donc l'accès aux bases de tous les worktrees. Pour le relancer :
+`mise run db:start`. `mise daemons start apps` seul ne démarre pas Postgres :
+`mise run wt:setup` le fait. Un message `database ... does not exist` peut
+apparaître au démarrage de Postgres, avant la création de la base. N'utilisez pas `mise daemons start` sans argument dans un
+worktree : lancez `mise daemons start apps`.
+
+La base porte le nom de la branche : `feat/login` donne `feat_login`. Au-delà de
+63 caractères, le nom est tronqué avec un hash. Les branches `postgres`,
+`template0` et `template1` sont refusées.
 
 ## 3. Côté applications
 - Écoutez sur 127.0.0.1, port `PORT`. Aucune application ne reçoit le port

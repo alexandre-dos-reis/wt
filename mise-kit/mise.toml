@@ -10,8 +10,8 @@ pitchfork = "latest"
 project = "my-project"   # même valeur que [daemons_settings].namespace
 # nom de branche utilisable dans un domaine (63 caractères max)
 branch = "{{ exec(command='git branch --show-current') | trim | slugify | truncate(length=63, end='') }}"
-# base : <projet>_<branche>, 63 caractères max (hash si le nom est tronqué)
-db_full = "{{ (vars.project ~ '_' ~ vars.branch) | replace(from='-', to='_') }}"
+# base : le nom de la branche, 63 caractères max (hash si le nom est tronqué)
+db_full = "{{ vars.branch | replace(from='-', to='_') }}"
 db = "{% if vars.db_full | length > 63 %}{{ vars.db_full | truncate(length=54, end='') }}_{{ vars.db_full | hash(len=8) }}{% else %}{{ vars.db_full }}{% endif %}"
 
 [env]
@@ -24,12 +24,11 @@ API_HOST = "{{ vars.branch }}.api.{{ vars.project }}"
 FRONT_URL = "https://{{ env.FRONT_HOST }}"
 API_URL = "https://{{ env.API_HOST }}"
 
-# Postgres : un seul serveur, une base par branche
-PG_PROVIDER = "local-postgres"
-PG_TOOL = "postgres@18"
-PG_SERVER_URL = "{{ env.PG_SERVER_URL | default(value='postgresql://postgres@127.0.0.1:5432') }}"
+# Postgres : une base par branche (le serveur est [daemons.postgres])
 PGDATABASE = "{{ vars.db }}"
-DATABASE_URL = "{{ env.PG_SERVER_URL }}/{{ vars.db }}"
+DATABASE_URL = "postgresql://postgres@127.0.0.1:{{ env.PGPORT }}/{{ vars.db }}"   # PGPORT = port du daemon
+# le checkout principal, qui héberge le serveur
+PRIMARY_DIR = "{{ exec(command='git worktree list --porcelain') | split(pat='\n') | first | replace(from='worktree ', to='') }}"
 
 # Machine : valeurs par défaut, remplaçables dans ~/.config/mise/config.toml
 CADDYFILE = "{{ env.CADDYFILE | default(value='/etc/caddy/Caddyfile') }}"
@@ -39,13 +38,23 @@ CADDY_SITES_DIR = "{{ env.CADDY_SITES_DIR | default(value='/etc/caddy/sites') }}
 [daemons_settings]
 namespace = "my-project"   # mise ajoute un suffixe dans chaque worktree
 
+# Une seule instance Postgres par projet : elle n'est démarrée que depuis le
+# checkout principal. Port fixe, différent pour chaque projet.
+[daemons.postgres]
+preset = "postgres"
+version = "18"
+port = 5432
+
+# ce que démarre chaque checkout (sans Postgres)
+[daemon_groups]
+apps = ["api", "front"]
+
 # Chaque application reçoit uniquement SON port, dans PORT.
 # En ajoutant une application, ajoutez son -u à chaque commande.
 [daemons.api]
 run = 'exec env -u FRONT_PORT -u API_PORT PORT="$API_PORT" node dev/server.mjs api'
 port = { auto = true, base = 4000 }
 proxy = false
-init = ["mise run db:create"]   # démarre Postgres et crée la base si besoin
 ready_cmd = 'curl -fsS "http://127.0.0.1:$API_PORT/" >/dev/null'
 
 [daemons.front]
@@ -72,20 +81,25 @@ $API_HOST {
 EOF
 '''
 
+[tasks."db:start"]
+description = "Démarrer l'instance Postgres du projet"
+run = 'mise -C "$PRIMARY_DIR" daemons start postgres'
+
 [tasks."db:create"]
+depends = ["db:start"]
 run = '''
 set -eu
-mise daemons providers start "$PG_PROVIDER"
-sql() { mise exec "$PG_TOOL" -- psql "$PG_SERVER_URL/postgres" -v ON_ERROR_STOP=1 -Atc "$1"; }
+sql() { mise -C "$PRIMARY_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=1 -Atc "$1"; }
 found=$(sql "SELECT 1 FROM pg_database WHERE datname = '$PGDATABASE'")
 [ "$found" = 1 ] || sql "CREATE DATABASE \"$PGDATABASE\""
 '''
 
 [tasks."db:drop"]
+depends = ["db:start"]
 run = '''
 set -eu
-mise daemons providers start "$PG_PROVIDER"
-mise exec "$PG_TOOL" -- psql "$PG_SERVER_URL/postgres" -v ON_ERROR_STOP=1 \
+case $PGDATABASE in postgres|template0|template1) echo "base système : $PGDATABASE" >&2; exit 1;; esac
+mise -C "$PRIMARY_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS \"$PGDATABASE\" WITH (FORCE)"
 '''
 
