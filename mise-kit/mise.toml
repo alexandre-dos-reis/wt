@@ -28,7 +28,7 @@ API_URL = "https://{{ env.API_DOMAIN }}"
 PGDATABASE = "{{ vars.db }}"
 DATABASE_URL = "postgresql://postgres@127.0.0.1:{{ env.PGPORT }}/{{ vars.db }}"   # PGPORT = port du daemon
 # le checkout principal, qui héberge le serveur
-PRIMARY_DIR = "{{ exec(command='git worktree list --porcelain') | split(pat='\n') | first | replace(from='worktree ', to='') }}"
+MAIN_DIR = "{{ exec(command='git worktree list --porcelain') | split(pat='\n') | first | replace(from='worktree ', to='') }}"
 
 # Machine : valeurs par défaut, remplaçables dans ~/.config/mise/config.toml
 CADDYFILE = "{{ env.CADDYFILE | default(value='/etc/caddy/Caddyfile') }}"
@@ -83,13 +83,13 @@ EOF
 
 [tasks."db:start"]
 description = "Démarrer l'instance Postgres du projet"
-run = 'mise -C "$PRIMARY_DIR" daemons start postgres'
+run = 'mise -C "$MAIN_DIR" daemons start postgres'
 
 [tasks."db:create"]
 depends = ["db:start"]
 run = '''
 set -eu
-sql() { mise -C "$PRIMARY_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=1 -Atc "$1"; }
+sql() { mise -C "$MAIN_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=1 -Atc "$1"; }
 found=$(sql "SELECT 1 FROM pg_database WHERE datname = '$PGDATABASE'")
 [ "$found" = 1 ] || sql "CREATE DATABASE \"$PGDATABASE\""
 '''
@@ -99,7 +99,7 @@ depends = ["db:start"]
 run = '''
 set -eu
 case $PGDATABASE in postgres|template0|template1) echo "base système : $PGDATABASE" >&2; exit 1;; esac
-mise -C "$PRIMARY_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=1 \
+mise -C "$MAIN_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS \"$PGDATABASE\" WITH (FORCE)"
 '''
 
