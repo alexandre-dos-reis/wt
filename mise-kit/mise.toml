@@ -1,3 +1,4 @@
+# Toute la configuration du projet est ici. scripts/wt.sh ne contient que la logique.
 [settings]
 experimental = true
 
@@ -5,40 +6,76 @@ experimental = true
 node = "24"
 pitchfork = "latest"
 
+[vars]
+project = "my-project"   # même valeur que [daemons_settings].namespace
+# nom de branche utilisable dans un domaine (63 caractères max)
+branch = "{{ exec(command='git branch --show-current') | trim | slugify | truncate(length=63, end='') }}"
+
 [env]
-APP_DOMAIN = "my-project"   # -> https://<branche>.<app>.my-project
+APP_PROJECT = "{{ vars.project }}"
+APP_BRANCH = "{{ vars.branch }}"
+
+# Domaines : c'est la seule chose que les applications savent les unes des autres
+FRONT_HOST = "{{ vars.branch }}.front.{{ vars.project }}"
+API_HOST = "{{ vars.branch }}.api.{{ vars.project }}"
+FRONT_URL = "https://{{ env.FRONT_HOST }}"
+API_URL = "https://{{ env.API_HOST }}"
+
+# Machine : valeurs par défaut, remplaçables dans ~/.config/mise/config.toml
+CADDYFILE = "{{ env.CADDYFILE | default(value='/etc/caddy/Caddyfile') }}"
+CADDY_ADMIN = "{{ env.CADDY_ADMIN | default(value='unix//run/caddy/admin.sock') }}"
+CADDY_SITES_DIR = "{{ env.CADDY_SITES_DIR | default(value='/etc/caddy/sites') }}"
 
 [daemons_settings]
-namespace = "my-project"        # sert aussi de préfixe aux bases
+namespace = "my-project"   # mise ajoute un suffixe dans chaque worktree
 
-# La base [daemons.db] est déclarée dans mise.local.toml (généré par worktree).
+[daemons.db]
+provider = "local-postgres"   # serveur partagé ; une base automatique par worktree
 
+# Chaque application reçoit uniquement SON port, dans PORT.
+# En ajoutant une application, ajoutez son -u à chaque commande.
 [daemons.api]
-run = "exec node dev/server.mjs api"
-port = { auto = true, base = 4000 }  # port différent par worktree
-proxy = false                        # c'est Caddy qui route, pas pitchfork
-ready_cmd = "curl -fsS http://127.0.0.1:$API_PORT/ >/dev/null"
+run = 'exec env -u FRONT_PORT -u API_PORT PORT="$API_PORT" node dev/server.mjs api'
+port = { auto = true, base = 4000 }
+proxy = false
+ready_cmd = 'curl -fsS "http://127.0.0.1:$API_PORT/" >/dev/null'
 depends = ["db"]
 
 [daemons.front]
-run = "exec node dev/server.mjs front"
-# Vite : run = "exec npm run dev -- --host 127.0.0.1 --port $FRONT_PORT --strictPort"
+# Vite : ... PORT="$FRONT_PORT" sh -c 'exec npm run dev -- --host 127.0.0.1 --port "$PORT" --strictPort'
+run = 'exec env -u FRONT_PORT -u API_PORT PORT="$FRONT_PORT" node dev/server.mjs front'
 port = { auto = true, base = 3000 }
 proxy = false
-ready_cmd = "curl -fsS http://127.0.0.1:$FRONT_PORT/ >/dev/null"
+ready_cmd = 'curl -fsS "http://127.0.0.1:$FRONT_PORT/health" >/dev/null'
 depends = ["api"]
 
-# Dépendances et migrations de VOTRE projet, lancées dans chaque nouveau worktree
+# Seul endroit, avec les daemons, qui associe un domaine à un port
+[tasks."caddy:routes"]
+quiet = true
+run = '''
+cat <<EOF
+$FRONT_HOST {
+	tls internal
+	reverse_proxy 127.0.0.1:$FRONT_PORT
+}
+$API_HOST {
+	tls internal
+	reverse_proxy 127.0.0.1:$API_PORT
+}
+EOF
+'''
+
+# Dépendances et migrations de VOTRE projet
 [tasks."app:setup"]
 daemons = ["db"]
 run = "echo 'ajoutez ici : npm ci && npm run db:migrate'"
 
 [tasks."wt:setup"]
-description = "Configurer le checkout courant (base, URLs, Caddy, daemons)"
+description = "Démarrer le checkout courant et publier ses domaines"
 run = "bash scripts/wt.sh setup"
 
 [tasks."wt:new"]
-description = "wt:new <branche> [base]"
+description = "wt:new <branche>"
 run = "bash scripts/wt.sh new"
 
 [tasks."wt:agent"]
@@ -46,9 +83,9 @@ description = "wt:agent <branche> [commande...] (défaut : claude)"
 raw = true
 run = "bash scripts/wt.sh agent"
 
-[tasks."wt:ls"]
-run = "bash scripts/wt.sh ls"
-
 [tasks."wt:rm"]
-description = "wt:rm <branche> [--force] : supprime worktree ET base"
+description = "wt:rm <branche> [--force] : supprime le worktree ET sa base"
 run = "bash scripts/wt.sh rm"
+
+[tasks."wt:ls"]
+run = "git worktree list"

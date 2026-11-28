@@ -1,16 +1,5 @@
 # Un worktree par agent : https://<branche>.<app>.my-project
 
-> **Variante de `wt`, pas un remplacement.** Ce dossier est un modèle à copier à
-> la racine d'un projet. L'outil `wt` du dépôt n'est pas modifié. `wt` route par
-> socket unix sans reload ; ce kit s'appuie sur les daemons mise/pitchfork, des
-> ports et un fichier Caddy par worktree.
->
-> Non testé sur NixOS ni avec le Caddy de `nixos/wt-edge.nix`. D'après ce module,
-> les réglages seraient `CADDYFILE=~/.config/caddy/Caddyfile` (chemin absolu),
-> `CADDY_SITES_DIR=~/.config/caddy/conf.d` et `CADDY_ADMIN=localhost:2019` (ou
-> votre socket). L'import existe alors déjà. Les instructions DNS et socket
-> ci-dessous sont à adapter à NixOS.
-
     navigateur -> dnsmasq (*.my-project = 127.0.0.1)
                -> Caddy :443 (TLS interne) -> 127.0.0.1:<port du worktree>
     mise + pitchfork : daemons de chaque worktree
@@ -33,7 +22,7 @@ Les daemons de mise sont **expérimentaux**.
     version = "18"
     port = 5432        # prenez 5433 si un Postgres tourne déjà
 
-    [env]
+    [env]   # seulement si les valeurs par défaut de mise.toml ne conviennent pas
     CADDYFILE = "/etc/caddy/Caddyfile"             # votre Caddyfile
     CADDY_ADMIN = "unix//run/caddy/admin.sock"     # votre socket
     CADDY_SITES_DIR = "/etc/caddy/sites"           # écrivable par vous
@@ -60,8 +49,9 @@ Faites confiance à l'autorité locale :
 
     caddy trust --address unix//run/caddy/admin.sock
 
-Si un process Node appelle une URL HTTPS locale, définissez aussi
-`NODE_EXTRA_CA_CERTS` vers le `root.crt` de Caddy.
+Les applications s'appellent entre elles en HTTPS. Pour Node, ajoutez sous
+`[env]` dans la même config globale `NODE_EXTRA_CA_CERTS`, avec le chemin absolu
+du `root.crt` de Caddy (lisible par vous). La démo en a besoin.
 
 ### DNS (/etc/hosts n'accepte pas les jokers)
 `my-project` sert ici de suffixe local : ce n'est pas un nom réservé à cet usage.
@@ -95,38 +85,57 @@ et redémarrez dnsmasq puis systemd-resolved.
 
 ## 2. Dans le projet
 
-Copiez `mise.toml`, `scripts/`, `AGENTS.md`, la ligne du `.gitignore` (et `dev/`
-pour la démo). Si ces fichiers existent déjà, fusionnez-les. Adaptez :
-- `PROJECT` (wt.sh) = `namespace` (mise.toml), `APP_DOMAIN`, `APPS` ;
-- les `run` des daemons et la tâche `app:setup` (installation, migrations).
+Copiez à la racine de votre projet `mise.toml`, `scripts/`, `AGENTS.md`, la
+ligne du `.gitignore` (et `dev/` pour la démo). Fusionnez les fichiers existants.
+
+**Toute la configuration est dans `mise.toml`** ; `scripts/wt.sh` ne contient
+que la logique. À adapter : `project` et `namespace` (même valeur), les domaines,
+les daemons, `caddy:routes` et `app:setup`.
+
+Pour ajouter une application : ses `_HOST` / `_URL`, son daemon, son bloc dans
+`caddy:routes`, et un `-u NOM_PORT` dans la commande de chaque application.
 
 **Commitez avant de créer des worktrees**, puis :
 
     mise trust
-    mise run wt:setup                    # sur master, dans le checkout principal
+    mise run wt:setup                    # checkout principal
     mise run wt:agent feat/login         # worktree + environnement + claude
     mise run wt:agent fix/bug -- codex   # autre terminal, autre agent
     mise run wt:ls
     mise run wt:rm feat/login            # SUPPRIME la base ; garde la branche git
 
-`wt:new <branche>` prépare l'environnement sans lancer d'agent.
+`wt:new <branche>` prépare l'environnement sans lancer d'agent. Une nouvelle
+branche part du commit courant ; une branche présente sur `origin` est suivie
+si elle a déjà été récupérée par `git fetch`.
 Après un redémarrage de la machine : `mise run wt:setup` dans chaque worktree.
 
+La base de chaque worktree est nommée automatiquement par mise (`mise_<hash>`),
+à partir du chemin du dossier. `echo $DATABASE_URL` l'affiche. Déplacer un
+dossier lui attribue une autre base.
+
 ## 3. Côté applications
-- Écoutez sur 127.0.0.1, port `$FRONT_PORT` / `$API_PORT`.
-- Base : `$DATABASE_URL`. Appels front vers API : `$API_PUBLIC_URL`
-  (avec Vite, exposez-la sous un nom `VITE_...`).
-- CORS : autorisez exactement `$FRONT_PUBLIC_URL`.
+- Écoutez sur 127.0.0.1, port `PORT`. Aucune application ne reçoit le port
+  d'une autre : pour les joindre, utilisez `FRONT_URL` / `API_URL`
+  (avec Vite, exposez-les sous un nom `VITE_...`).
+- Proxy Vite vers l'API : `target: process.env.API_URL`, `changeOrigin: true`.
+- Base : `$DATABASE_URL`.
+- CORS : autorisez exactement `$FRONT_URL`.
 - Cookies : pas de `Domain=.my-project`, sinon ils sont partagés entre branches.
 - Vite : `server.allowedHosts: ['.my-project']`. Si le HMR échoue :
   `server.hmr: { protocol: 'wss', clientPort: 443 }`.
 - `.env` et autres fichiers ignorés par git ne sont pas copiés dans les worktrees.
 
+La séparation des ports porte sur l'environnement des daemons. Les tâches mise
+et le shell d'un agent voient toujours toutes les variables.
+
 ## Limites
+- Le namespace est unique sur la machine : un second clone du même projet, ou un
+  ancien dossier encore enregistré, entre en conflit (`pitchfork config list`).
 - Isolation du code, des ports et des bases. **Ce n'est pas un bac à sable** :
   les agents partagent votre compte et le superutilisateur Postgres.
 - Redis, files d'attente, stockage de fichiers hors dépôt : à isoler séparément.
 - Ports attribués parmi 511 emplacements : une collision rare est possible.
-- Un worktree garde le nom de sa branche d'origine : ne changez pas de branche dedans.
+- Les domaines suivent la branche courante : ne changez pas de branche dans un
+  checkout configuré, sinon l'ancienne route reste en place.
 - `wt:rm` lance `mise daemons prune`, qui nettoie aussi l'état des autres projets
   dont le dossier a été supprimé.
