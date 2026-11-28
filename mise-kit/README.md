@@ -109,9 +109,11 @@ branche part du commit courant ; une branche présente sur `origin` est suivie
 si elle a déjà été récupérée par `git fetch`.
 Après un redémarrage de la machine : `mise run wt:setup` dans chaque worktree.
 
-La base de chaque worktree est nommée automatiquement par mise (`mise_<hash>`),
-à partir du chemin du dossier. `echo $DATABASE_URL` l'affiche. Déplacer un
-dossier lui attribue une autre base.
+La base reprend le nom de la branche, précédé du projet :
+`feat/login` donne `my_project_feat_login`. Au-delà de 63 caractères, le nom est
+tronqué avec un hash. La tâche `db:create` la crée au démarrage si besoin.
+Si le port du serveur Postgres n'est pas 5432, ajoutez `PG_SERVER_URL` sous
+`[env]` dans la config globale (`postgresql://postgres@127.0.0.1:<port>`).
 
 ## 3. Côté applications
 - Écoutez sur 127.0.0.1, port `PORT`. Aucune application ne reçoit le port
@@ -135,7 +137,7 @@ et le shell d'un agent voient toujours toutes les variables.
   les agents partagent votre compte et le superutilisateur Postgres.
 - Redis, files d'attente, stockage de fichiers hors dépôt : à isoler séparément.
 - Ports attribués parmi 511 emplacements : une collision rare est possible.
-- Les domaines suivent la branche courante : ne changez pas de branche dans un
-  checkout configuré, sinon l'ancienne route reste en place.
+- Domaines et base suivent la branche courante : ne changez pas de branche dans
+  un checkout configuré. L'ancienne route et l'ancienne base resteraient en place.
 - `wt:rm` lance `mise daemons prune`, qui nettoie aussi l'état des autres projets
   dont le dossier a été supprimé.

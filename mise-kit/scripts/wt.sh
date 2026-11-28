@@ -16,20 +16,27 @@ lock() {  # un reload à la fois, même avec plusieurs agents
   done
   trap 'rmdir "$CADDY_SITES_DIR/.lock"' EXIT
 }
+unlock() { rmdir "$CADDY_SITES_DIR/.lock"; trap - EXIT; }
+owns() { grep -qxF "# $PWD" "$1" 2>/dev/null; }
 
 setup() {
   local file routes
   [ -n "$APP_BRANCH" ] || die "HEAD détaché"
   file=$(route_file)
-  if [ -f "$file" ] && ! grep -qxF "# $PWD" "$file"; then
-    die "le domaine de la branche '$APP_BRANCH' est déjà pris ($file)"
+  # réserver le nom AVANT de toucher à la base : feat/x et feat-x donnent le même
+  lock
+  if [ -f "$file" ]; then
+    owns "$file" || die "le nom '$APP_BRANCH' (domaine et base) est déjà pris ($file)"
+  else
+    echo "# $PWD" > "$file"
   fi
+  unlock
   mise run app:setup
   mise daemons start          # avant les routes : échoue si un port est occupé
   routes=$(mise run caddy:routes)
   lock
   printf '# %s\n%s\n' "$PWD" "$routes" > "$file"
-  reload || { rm -f "$file"; die "caddy reload a échoué"; }
+  reload || { echo "# $PWD" > "$file"; die "caddy reload a échoué"; }
   echo "$FRONT_URL"; echo "$API_URL"
 }
 
@@ -56,17 +63,19 @@ agent() {
 
 # s'exécute dans le worktree à supprimer, donc avec SES variables
 remove_inside() {
-  local url db
-  url=$(printenv DATABASE_URL); db=${url##*/}
-  # seules les bases nommées automatiquement par mise sont supprimées
-  case $db in mise_*) ;; *) die "base inattendue : $db" ;; esac
-  mise daemons stop
-  mise daemons providers start local-postgres
-  mise exec postgres@18 -- psql "${url%/*}/postgres" -v ON_ERROR_STOP=1 \
-    -c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)"
-  lock
-  rm -f "$(route_file)"
-  reload
+  local file
+  file=$(route_file)
+  # échoue si rien n'a jamais démarré : cela ne doit pas bloquer la suppression
+  mise daemons stop || echo "aucun daemon arrêté" >&2
+  # on ne supprime que la base dont ce worktree a réservé le nom
+  if owns "$file"; then
+    mise run db:drop
+    lock
+    rm -f "$file"
+    reload
+  else
+    echo "base $PGDATABASE conservée : ce worktree n'a pas réservé ce nom" >&2
+  fi
 }
 
 remove() {
