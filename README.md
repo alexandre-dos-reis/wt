@@ -1,188 +1,158 @@
-# wt
+# Un worktree par agent : https://<branche>.<app>.my-project
 
-Per-branch git worktrees, each served at its own real HTTPS hostname, locally.
+    navigateur -> dnsmasq (*.my-project = 127.0.0.1)
+               -> Caddy :443 (TLS interne) -> 127.0.0.1:<port du worktree>
+    mise + pitchfork : daemons de chaque worktree
+    1 instance Postgres par projet : 1 base par worktree
 
-```
-wt up 1234
-#   ✓ feat-some-branch (slot 1) at /repo/.worktrees/feat-some-branch
-#     https://feat-some-branch.app.my-app.dev
-#     start it: wt dev feat-some-branch
-```
+pitchfork a son propre proxy, mais ses noms sont `<daemon>.<worktree>.<projet>`
+(sans partie worktree sur le checkout principal). Pour obtenir
+`<branche>.<app>`, et comme Caddy tient déjà le 443, le routage passe par Caddy.
+N'activez pas le proxy pitchfork pour ce projet.
 
-Several agents can then work on several PRs at once, each with a URL a browser
-and a cookie treat exactly like production.
+## 1. Une fois par machine
 
-## How it works
+Prérequis : mise récent (testé : 2026.11.14), la commande `caddy`, git, curl.
+Les daemons de mise sont **expérimentaux**.
 
-Three facts do all the work, and together they mean **adding a branch generates
-no configuration and reloads nothing**.
+### ~/.config/mise/config.toml (fusionner avec l'existant)
 
-1. **Wildcard DNS**, once per project. dnsmasq's `address=/my-app.dev/127.0.0.1`
-   matches at any depth, so every branch hostname resolves without an
-   `/etc/hosts` entry. This is the one system-level change — `/etc/hosts` cannot
-   do it at all, having no wildcards.
+    [env]   # seulement si les valeurs par défaut de mise.toml ne conviennent pas
+    CADDYFILE = "/etc/caddy/Caddyfile"             # votre Caddyfile
+    CADDY_ADMIN = "unix//run/caddy/admin.sock"     # votre socket
+    CADDY_SITES_DIR = "/etc/caddy/sites"           # écrivable par vous
 
-2. **The hostname is the upstream address.** A checkout's own Caddy binds a unix
-   socket named after the branch slug, and the host-wide edge dials
-   `unix/<dir>/{labels.N}.sock`. The branch is never named in any config file:
+Sur macOS (Homebrew), le Caddyfile est en général `$(brew --prefix)/etc/Caddyfile`.
 
-   ```caddyfile
-   *.app.my-app.dev {
-       tls internal
-       reverse_proxy unix//run/user/1000/wt/my-app/{labels.3}.sock
-   }
-   ```
+### Caddy
+Ajoutez à la fin du Caddyfile (même dossier que CADDY_SITES_DIR) :
 
-   Create the socket and the name answers; remove it and the name 503s with a
-   message saying what to run. There is no registry, no port map, no generated
-   snippet and no `caddy reload` in the branch path.
+    import /etc/caddy/sites/*.caddy
 
-3. **One wildcard certificate per service.** With the branch as the *leftmost*
-   label, `*.app.my-app.dev` covers every branch that will ever exist. Caddy's
-   internal CA mints it, so certificates scale with your service count, not your
-   branch count, and the CA is trusted once per machine.
+Créez ce dossier : il doit être écrivable par vous et lisible par Caddy
+(sinon les routes disparaissent au redémarrage du service).
+Votre utilisateur doit pouvoir écrire sur le socket admin, par exemple avec
+`admin "unix//run/caddy/admin.sock|0220"` et le bon groupe. Cet accès donne le
+contrôle total de Caddy.
 
-The edge terminates TLS and maps a hostname to a socket — nothing else. Each
-checkout runs the project's *own* Caddy behind it, so a branch preview behaves
-identically to the main checkout, including whatever lives in that Caddyfile
-(CORS, a CDN in front of some paths, static directories). The edge never needs a
-project's environment, which is what makes several projects able to coexist.
+**Attention** : le script fait un `caddy reload` depuis le Caddyfile. Cela
+remplace toute la config active. Si vous ajoutez des routes par l'API JSON
+(ou lancez Caddy avec `--resume`), n'utilisez pas ce kit tel quel.
+Si votre Caddyfile utilise `{$VARIABLES}`, elles doivent exister dans votre shell.
 
-## Install
+Faites confiance à l'autorité locale :
 
-```sh
-mise install                      # caddy, bun, gh, jq
-sudo nixos-rebuild switch         # after importing nixos/wt-dns.nix
-```
+    caddy trust --address unix//run/caddy/admin.sock
 
-`nixos/wt-dns.nix` carries the wildcard line. `nixos/wt-edge.nix` carries the
-edge itself plus the one sysctl it needs
-(`net.ipv4.ip_unprivileged_port_start = 0`, so Caddy can bind `:443` as your
-user).
+Les applications s'appellent entre elles en HTTPS. Pour Node, ajoutez sous
+`[env]` dans la même config globale `NODE_EXTRA_CA_CERTS`, avec le chemin absolu
+du `root.crt` de Caddy (lisible par vous). La démo en a besoin.
 
-The edge is a **lingering** systemd *user* service, and the lingering is the
-point: without it a user manager starts at first login and stops at the last
-logout, so the service would not survive a reboot. With it, the edge starts at
-boot with no session open and restarts on failure — set and forget.
+### DNS (/etc/hosts n'accepte pas les jokers)
+`my-project` sert ici de suffixe local : ce n'est pas un nom réservé à cet usage.
+Dans le navigateur, tapez l'adresse avec `https://`, sinon elle peut être prise
+pour une recherche. Le DNS sécurisé (DoH) du navigateur peut contourner la
+résolution locale.
 
-It is deliberately not `services.caddy`. A system service runs as the `caddy`
-user and so cannot reach the sockets at all: per-checkout proxies bind under
-`$XDG_RUNTIME_DIR`, which is mode 0700 and yours, and Caddy creates its sockets
-mode 0200 — so sharing the directory would not be enough either, and every
-project would have to bind `|0660` and share a group. It would also mint
-certificates from a different authority, since Caddy's local CA lives in its
-data directory. `linger` was the only thing a system service was wanted for.
+macOS :
 
-Nothing in your machine config needs to know which projects exist: it supervises
-a Caddy reading `~/.config/caddy/Caddyfile`, and `wt init` registers a project by
-writing one file into that directory's `conf.d`. If the service is present `wt`
-uses it; if not, it starts an unsupervised Caddy itself.
+    brew install dnsmasq
+    printf 'address=/my-project/127.0.0.1\nlocal=/my-project/\n' >> "$(brew --prefix)/etc/dnsmasq.conf"
+    sudo brew services start dnsmasq
+    sudo mkdir -p /etc/resolver
+    echo 'nameserver 127.0.0.1' | sudo tee /etc/resolver/my-project
 
-## Try it without touching a real project
+Linux avec systemd-resolved : dans la config dnsmasq
 
-```sh
-./demo/setup                      # a throwaway repo at /tmp/wt-demo
-cd /tmp/wt-demo
-wt init
-wt up feat/blue && wt up feat/red
-wt dev feat-blue                  # one terminal
-wt dev feat-red                   # another
-```
+    port=5354
+    listen-address=127.0.0.1
+    bind-interfaces
+    address=/my-project/127.0.0.1
+    local=/my-project/
 
-Then open `https://feat-blue.app.wt-demo.localhost` and
-`https://feat-red.app.wt-demo.localhost`. The demo needs **no DNS setup**:
-`.localhost` resolves at any depth through `nss-myhostname`.
+puis dans `/etc/systemd/resolved.conf.d/my-project.conf` :
 
-## Using it on a project
+    [Resolve]
+    DNS=127.0.0.1:5354
+    Domains=~my-project
 
-Add a `.wt.sh` at the repo root — sourced shell, so a hook is just a function:
+et redémarrez dnsmasq puis systemd-resolved.
 
-```sh
-WT_PROJECT="my-app"
-WT_DOMAIN="my-app.dev"
-WT_SERVICES="front api admin"     # order is the port contract
-WT_PORT_BASE=21000
-WT_DEV_CMD="./dev"
-WT_DOMAIN_front="my-app-public.dev"   # optional: a service on its own domain
+## 2. Dans le projet
 
-WT_NAMESPACED="PGDATABASE DEV_S3_BUCKET"
-wt_up_hook()   { createdb "$PGDATABASE" && migrate; }
-wt_down_hook() { dropdb --if-exists "$PGDATABASE"; }
-```
+Copiez à la racine de votre projet `mise.toml`, `bin/`, `AGENTS.md`, la
+ligne du `.gitignore` (et `dev/` pour la démo). Fusionnez les fichiers existants.
 
-Then two changes in the project itself:
+**Toute la configuration est dans `mise.toml`** ; `bin/wt` ne contient
+que la logique. À adapter : `project` et `namespace` (même valeur), les domaines,
+les daemons, `caddy:routes` et `app:setup`.
 
-- **Its Caddyfile binds a socket and serves plain HTTP**, since the edge
-  terminates TLS. Add `default_bind unix/{$WT_SOCK}` to the global block, and
-  prefix each site address with `http://`. The prefix is not cosmetic and
-  `auto_https off` is not a substitute — a bare hostname makes Caddy attach a
-  TLS connection policy even with automatic HTTPS off, and the socket then
-  answers plain requests with *"Client sent an HTTP request to an HTTPS
-  server"*.
-- **Its environment sources `.wt/env.sh`** when present, after its own domain
-  exports so the branch values win.
+Pour ajouter une application : ses `_DOMAIN` / `_URL`, son daemon, son bloc dans
+`caddy:routes`, et un `-u NOM_PORT` dans la commande de chaque application.
 
-`wt` generates `.wt/env.sh` by rewriting the exports the project already has,
-rather than adding new ones:
+**Commitez avant de créer des worktrees**, puis :
 
-| rule | example |
-|---|---|
-| `*_DOMAIN` gets the slug prefixed | `API_DOMAIN=feat-foo.api.my-app.dev` |
-| `*_URL` follows its domain | `API_URL=https://feat-foo.api.my-app.dev` |
-| `*_PORT` gets `+ slot*10` | `API_PORT=21012` |
-| `WT_NAMESPACED` names get `_<slug>` | `PGDATABASE=app_feat_foo` |
+    mise trust
+    wt setup                                     # checkout principal
+    wt create feat/login                         # nouvelle branche depuis HEAD
+    wt create fix/bug --from origin/main         # depuis une branche, un tag ou un commit
+    wt ls
+    wt rm feat/login                             # SUPPRIME la base ; garde la branche git
 
-Because an app's self-origin is normally derived from one variable, that is
-usually all it takes for cookies, CORS, OAuth callback origins and vite's
-`allowedHosts` to follow with no application change.
+mise ajoute `bin/` au `PATH` du projet : `wt` est disponible si mise est activé
+dans votre shell (`mise activate`). Sinon : `mise exec -- wt ...`.
 
-## Commands
+`wt create` refuse une branche qui existe déjà (localement ou sur `origin`, selon
+le dernier `git fetch`). La référence de `--from` doit contenir `bin/wt` ; elle
+n'est pas suivie comme upstream. Pour travailler avec un agent, lancez-le dans
+le dossier affiché par `wt create`.
 
-| command | does |
-|---|---|
-| `wt init` | write this project's edge config, set up the main checkout, start the edge, trust the CA if needed |
-| `wt up <pr\|branch>` | add a worktree, allocate a slot, write its env, run `wt_up_hook`, print URLs |
-| `wt down <pr\|branch>` | run `wt_down_hook`, remove the worktree |
-| `wt list` | slug, slot, whether the socket is live, URL |
-| `wt dev [slug]` | run `WT_DEV_CMD` in a checkout with its env applied |
-| `wt doctor` | check the five things that fail as an opaque browser error |
+Pour rouvrir une branche conservée après `wt rm`, depuis le checkout principal :
 
-There is no `wt sync`. Nothing needs synchronising.
+    git worktree add ../<projet>.worktrees/<dossier> <branche>
+    cd ../<projet>.worktrees/<dossier>
+    mise trust
+    mise exec -- wt setup
 
-## Known limits
+Après un redémarrage de la machine : `wt setup` dans chaque worktree.
 
-- **Slug length is capped at 32 characters**, by the socket path rather than by
-  DNS: `sun_path` allows 108 bytes and the prefix already spends ~40. Longer
-  branch names are truncated with a hash suffix. `wt doctor` reports the
-  worst-case path length.
-- **Third-party OAuth callbacks and webhooks cannot reach a branch hostname** —
-  providers only accept registered redirect URLs. Use a tunnel.
-- **Cross-subdomain session cookies would break branch isolation.** With the
-  branch leftmost, two services of one branch share no ancestor more specific
-  than the project domain, so a cookie scoped to the parent would leak across
-  every branch. Keep cookies host-only. If a project needs cross-subdomain
-  cookies, the hostname shape has to change and the wildcard certificates with
-  it.
-- **The edge is a single point of failure** for every local domain on the
-  machine. The generated config is covered by `caddy validate` in
-  `test/wt-test.sh` for that reason.
-- **Shared infrastructure is shared.** Branches get a namespace inside one
-  postgres, not their own instance, so conflicting migrations on two branches
-  will collide.
+Chaque projet a **sa propre instance Postgres**, déclarée dans son `mise.toml`
+(`[daemons.postgres]`). Seul le checkout principal la démarre ; ses données lui
+sont rattachées. Les worktrees y créent leurs bases. Donnez à chaque projet un
+`port` différent. `mise daemons stop` dans le checkout principal arrête aussi
+Postgres, donc l'accès aux bases de tous les worktrees. Pour le relancer :
+`mise run db:start`. `mise daemons start apps` seul ne démarre pas Postgres :
+`wt setup` le fait. Un message `database ... does not exist` peut
+apparaître au démarrage de Postgres, avant la création de la base. N'utilisez pas `mise daemons start` sans argument dans un
+worktree : lancez `mise daemons start apps`.
 
-## Tests
+La base porte le nom de la branche : `feat/login` donne `feat_login`. Au-delà de
+63 caractères, le nom est tronqué avec un hash. Les branches `postgres`,
+`template0` et `template1` sont refusées.
 
-```sh
-bash test/wt-test.sh
-```
+## 3. Côté applications
+- Écoutez sur 127.0.0.1, port `PORT`. Aucune application ne reçoit le port
+  d'une autre : pour les joindre, utilisez `FRONT_URL` / `API_URL`
+  (avec Vite, exposez-les sous un nom `VITE_...`).
+- Proxy Vite vers l'API : `target: process.env.API_URL`, `changeOrigin: true`.
+- Base : `$DATABASE_URL`.
+- CORS : autorisez exactement `$FRONT_URL`.
+- Cookies : pas de `Domain=.my-project`, sinon ils sont partagés entre branches.
+- Vite : `server.allowedHosts: ['.my-project']`. Si le HMR échoue :
+  `server.hmr: { protocol: 'wss', clientPort: 443 }`.
+- `.env` et autres fichiers ignorés par git ne sont pas copiés dans les worktrees.
 
-Covers slug sanitising and its socket-path bound, slot allocation, the generated
-environment, and that Caddy accepts the generated edge config.
+La séparation des ports porte sur l'environnement des daemons. Les tâches mise
+et le shell d'un agent voient toujours toutes les variables.
 
-## Why bash
-
-`wt` shells out to `git`, `gh` and `caddy` and formats hostnames; there is no
-daemon and no reconciliation loop to write. `.wt.sh` is sourced shell with hook
-functions, so any other language would have to shell back into bash to run them.
-If it outgrows this, `bashly` handles the arg parsing and Go is the rewrite —
-and the tool being this small is what keeps that cheap.
+## Limites
+- Le namespace est unique sur la machine : un second clone du même projet, ou un
+  ancien dossier encore enregistré, entre en conflit (`pitchfork config list`).
+- Isolation du code, des ports et des bases. **Ce n'est pas un bac à sable** :
+  les agents partagent votre compte et le superutilisateur Postgres.
+- Redis, files d'attente, stockage de fichiers hors dépôt : à isoler séparément.
+- Ports attribués parmi 511 emplacements : une collision rare est possible.
+- Domaines et base suivent la branche courante : ne changez pas de branche dans
+  un checkout configuré. L'ancienne route et l'ancienne base resteraient en place.
+- `wt rm` lance `mise daemons prune`, qui nettoie aussi l'état des autres projets
+  dont le dossier a été supprimé.

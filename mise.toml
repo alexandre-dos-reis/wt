@@ -1,0 +1,112 @@
+# Toute la configuration du projet est ici. bin/wt ne contient que la logique.
+[settings]
+experimental = true
+
+[tools]
+node = "24"
+pitchfork = "latest"
+
+[vars]
+project = "my-project"   # même valeur que [daemons_settings].namespace
+# nom de branche utilisable dans un domaine (63 caractères max)
+branch = "{{ exec(command='git branch --show-current') | trim | slugify | truncate(length=63, end='') }}"
+# base : le nom de la branche, 63 caractères max (hash si le nom est tronqué)
+db_full = "{{ vars.branch | replace(from='-', to='_') }}"
+db = "{% if vars.db_full | length > 63 %}{{ vars.db_full | truncate(length=54, end='') }}_{{ vars.db_full | hash(len=8) }}{% else %}{{ vars.db_full }}{% endif %}"
+
+[env]
+APP_PROJECT = "{{ vars.project }}"
+APP_BRANCH = "{{ vars.branch }}"
+
+# Domaines : c'est la seule chose que les applications savent les unes des autres
+FRONT_DOMAIN = "{{ vars.branch }}.front.{{ vars.project }}"
+API_DOMAIN = "{{ vars.branch }}.api.{{ vars.project }}"
+FRONT_URL = "https://{{ env.FRONT_DOMAIN }}"
+API_URL = "https://{{ env.API_DOMAIN }}"
+
+# Postgres : une base par branche (le serveur est [daemons.postgres])
+PGDATABASE = "{{ vars.db }}"
+DATABASE_URL = "postgresql://postgres@127.0.0.1:{{ env.PGPORT }}/{{ vars.db }}"   # PGPORT = port du daemon
+# le checkout principal, qui héberge le serveur
+MAIN_DIR = "{{ exec(command='git worktree list --porcelain') | split(pat='\n') | first | replace(from='worktree ', to='') }}"
+
+# la commande `wt` du projet
+_.path = ["{{ config_root }}/bin"]
+
+# Machine : valeurs par défaut, remplaçables dans ~/.config/mise/config.toml
+CADDYFILE = "{{ env.CADDYFILE | default(value='/etc/caddy/Caddyfile') }}"
+CADDY_ADMIN = "{{ env.CADDY_ADMIN | default(value='unix//run/caddy/admin.sock') }}"
+CADDY_SITES_DIR = "{{ env.CADDY_SITES_DIR | default(value='/etc/caddy/sites') }}"
+
+[daemons_settings]
+namespace = "my-project"   # mise ajoute un suffixe dans chaque worktree
+
+# Une seule instance Postgres par projet : elle n'est démarrée que depuis le
+# checkout principal. Port fixe, différent pour chaque projet.
+[daemons.postgres]
+preset = "postgres"
+version = "18"
+port = 5432
+
+# ce que démarre chaque checkout (sans Postgres)
+[daemon_groups]
+apps = ["api", "front"]
+
+# Chaque application reçoit uniquement SON port, dans PORT.
+# En ajoutant une application, ajoutez son -u à chaque commande.
+[daemons.api]
+run = 'exec env -u FRONT_PORT -u API_PORT PORT="$API_PORT" node dev/server.mjs api'
+port = { auto = true, base = 4000 }
+proxy = false
+ready_cmd = 'curl -fsS "http://127.0.0.1:$API_PORT/" >/dev/null'
+
+[daemons.front]
+# Vite : ... PORT="$FRONT_PORT" sh -c 'exec npm run dev -- --host 127.0.0.1 --port "$PORT" --strictPort'
+run = 'exec env -u FRONT_PORT -u API_PORT PORT="$FRONT_PORT" node dev/server.mjs front'
+port = { auto = true, base = 3000 }
+proxy = false
+ready_cmd = 'curl -fsS "http://127.0.0.1:$FRONT_PORT/health" >/dev/null'
+depends = ["api"]
+
+# Seul endroit, avec les daemons, qui associe un domaine à un port
+[tasks."caddy:routes"]
+quiet = true
+run = '''
+cat <<EOF
+$FRONT_DOMAIN {
+	tls internal
+	reverse_proxy 127.0.0.1:$FRONT_PORT
+}
+$API_DOMAIN {
+	tls internal
+	reverse_proxy 127.0.0.1:$API_PORT
+}
+EOF
+'''
+
+[tasks."db:start"]
+description = "Démarrer l'instance Postgres du projet"
+run = 'mise -C "$MAIN_DIR" daemons start postgres'
+
+[tasks."db:create"]
+depends = ["db:start"]
+run = '''
+set -eu
+sql() { mise -C "$MAIN_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=1 -Atc "$1"; }
+found=$(sql "SELECT 1 FROM pg_database WHERE datname = '$PGDATABASE'")
+[ "$found" = 1 ] || sql "CREATE DATABASE \"$PGDATABASE\""
+'''
+
+[tasks."db:drop"]
+depends = ["db:start"]
+run = '''
+set -eu
+case $PGDATABASE in postgres|template0|template1) echo "base système : $PGDATABASE" >&2; exit 1;; esac
+mise -C "$MAIN_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=1 \
+  -c "DROP DATABASE IF EXISTS \"$PGDATABASE\" WITH (FORCE)"
+'''
+
+# Dépendances et migrations de VOTRE projet
+[tasks."app:setup"]
+depends = ["db:create"]
+run = "echo 'ajoutez ici : npm ci && npm run db:migrate'"
