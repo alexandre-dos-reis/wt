@@ -1,0 +1,54 @@
+[settings]
+experimental = true
+
+[tools]
+node = "24"
+pitchfork = "latest"
+
+[env]
+APP_DOMAIN = "my-project"   # -> https://<branche>.<app>.my-project
+
+[daemons_settings]
+namespace = "my-project"        # sert aussi de préfixe aux bases
+
+# La base [daemons.db] est déclarée dans mise.local.toml (généré par worktree).
+
+[daemons.api]
+run = "exec node dev/server.mjs api"
+port = { auto = true, base = 4000 }  # port différent par worktree
+proxy = false                        # c'est Caddy qui route, pas pitchfork
+ready_cmd = "curl -fsS http://127.0.0.1:$API_PORT/ >/dev/null"
+depends = ["db"]
+
+[daemons.front]
+run = "exec node dev/server.mjs front"
+# Vite : run = "exec npm run dev -- --host 127.0.0.1 --port $FRONT_PORT --strictPort"
+port = { auto = true, base = 3000 }
+proxy = false
+ready_cmd = "curl -fsS http://127.0.0.1:$FRONT_PORT/ >/dev/null"
+depends = ["api"]
+
+# Dépendances et migrations de VOTRE projet, lancées dans chaque nouveau worktree
+[tasks."app:setup"]
+daemons = ["db"]
+run = "echo 'ajoutez ici : npm ci && npm run db:migrate'"
+
+[tasks."wt:setup"]
+description = "Configurer le checkout courant (base, URLs, Caddy, daemons)"
+run = "bash scripts/wt.sh setup"
+
+[tasks."wt:new"]
+description = "wt:new <branche> [base]"
+run = "bash scripts/wt.sh new"
+
+[tasks."wt:agent"]
+description = "wt:agent <branche> [commande...] (défaut : claude)"
+raw = true
+run = "bash scripts/wt.sh agent"
+
+[tasks."wt:ls"]
+run = "bash scripts/wt.sh ls"
+
+[tasks."wt:rm"]
+description = "wt:rm <branche> [--force] : supprime worktree ET base"
+run = "bash scripts/wt.sh rm"
