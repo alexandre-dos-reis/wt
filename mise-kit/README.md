@@ -80,10 +80,10 @@ et redémarrez dnsmasq puis systemd-resolved.
 
 ## 2. Dans le projet
 
-Copiez à la racine de votre projet `mise.toml`, `scripts/`, `AGENTS.md`, la
+Copiez à la racine de votre projet `mise.toml`, `bin/`, `AGENTS.md`, la
 ligne du `.gitignore` (et `dev/` pour la démo). Fusionnez les fichiers existants.
 
-**Toute la configuration est dans `mise.toml`** ; `scripts/wt.sh` ne contient
+**Toute la configuration est dans `mise.toml`** ; `bin/wt` ne contient
 que la logique. À adapter : `project` et `namespace` (même valeur), les domaines,
 les daemons, `caddy:routes` et `app:setup`.
 
@@ -93,16 +93,24 @@ Pour ajouter une application : ses `_DOMAIN` / `_URL`, son daemon, son bloc dans
 **Commitez avant de créer des worktrees**, puis :
 
     mise trust
-    mise run wt:setup                    # checkout principal
-    mise run wt:agent feat/login         # worktree + environnement + claude
-    mise run wt:agent fix/bug -- codex   # autre terminal, autre agent
-    mise run wt:ls
-    mise run wt:rm feat/login            # SUPPRIME la base ; garde la branche git
+    wt setup                                     # checkout principal
+    wt create feat/login                         # nouvelle branche depuis HEAD
+    wt create fix/bug --from origin/main         # depuis une branche, un tag ou un commit
+    wt agent feat/login                          # lance claude dans le worktree
+    wt agent fix/bug -- codex                    # autre terminal, autre agent
+    wt ls
+    wt rm feat/login                             # SUPPRIME la base ; garde la branche git
 
-`wt:new <branche>` prépare l'environnement sans lancer d'agent. Une nouvelle
-branche part du commit courant ; une branche présente sur `origin` est suivie
-si elle a déjà été récupérée par `git fetch`.
-Après un redémarrage de la machine : `mise run wt:setup` dans chaque worktree.
+mise ajoute `bin/` au `PATH` du projet : `wt` est disponible si mise est activé
+dans votre shell (`mise activate`). Sinon : `mise exec -- wt ...`.
+
+`wt create` refuse une branche qui existe déjà (localement ou sur `origin`, selon
+le dernier `git fetch`). La référence de `--from` doit contenir `bin/wt` ; elle
+n'est pas suivie comme upstream. Pour rouvrir une branche conservée après
+`wt rm`, utilisez `wt agent <branche>`. `wt agent` crée aussi la branche depuis
+HEAD si elle n'existe pas ; pour partir d'une branche d'`origin`, utilisez
+`wt create <nom-local> --from origin/<branche>`.
+Après un redémarrage de la machine : `wt setup` dans chaque worktree.
 
 Chaque projet a **sa propre instance Postgres**, déclarée dans son `mise.toml`
 (`[daemons.postgres]`). Seul le checkout principal la démarre ; ses données lui
@@ -110,7 +118,7 @@ sont rattachées. Les worktrees y créent leurs bases. Donnez à chaque projet u
 `port` différent. `mise daemons stop` dans le checkout principal arrête aussi
 Postgres, donc l'accès aux bases de tous les worktrees. Pour le relancer :
 `mise run db:start`. `mise daemons start apps` seul ne démarre pas Postgres :
-`mise run wt:setup` le fait. Un message `database ... does not exist` peut
+`wt setup` le fait. Un message `database ... does not exist` peut
 apparaître au démarrage de Postgres, avant la création de la base. N'utilisez pas `mise daemons start` sans argument dans un
 worktree : lancez `mise daemons start apps`.
 
@@ -142,5 +150,5 @@ et le shell d'un agent voient toujours toutes les variables.
 - Ports attribués parmi 511 emplacements : une collision rare est possible.
 - Domaines et base suivent la branche courante : ne changez pas de branche dans
   un checkout configuré. L'ancienne route et l'ancienne base resteraient en place.
-- `wt:rm` lance `mise daemons prune`, qui nettoie aussi l'état des autres projets
+- `wt rm` lance `mise daemons prune`, qui nettoie aussi l'état des autres projets
   dont le dossier a été supprimé.
