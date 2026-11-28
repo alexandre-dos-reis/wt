@@ -19,10 +19,10 @@ APP_PROJECT = "{{ vars.project }}"
 APP_BRANCH = "{{ vars.branch }}"
 
 # Domaines : c'est la seule chose que les applications savent les unes des autres
-FRONT_HOST = "{{ vars.branch }}.front.{{ vars.project }}"
-API_HOST = "{{ vars.branch }}.api.{{ vars.project }}"
-FRONT_URL = "https://{{ env.FRONT_HOST }}"
-API_URL = "https://{{ env.API_HOST }}"
+FRONT_DOMAIN = "{{ vars.branch }}.front.{{ vars.project }}"
+API_DOMAIN = "{{ vars.branch }}.api.{{ vars.project }}"
+FRONT_URL = "https://{{ env.FRONT_DOMAIN }}"
+API_URL = "https://{{ env.API_DOMAIN }}"
 
 # Postgres : une base par branche (le serveur est [daemons.postgres])
 PGDATABASE = "{{ vars.db }}"
@@ -70,11 +70,11 @@ depends = ["api"]
 quiet = true
 run = '''
 cat <<EOF
-$FRONT_HOST {
+$FRONT_DOMAIN {
 	tls internal
 	reverse_proxy 127.0.0.1:$FRONT_PORT
 }
-$API_HOST {
+$API_DOMAIN {
 	tls internal
 	reverse_proxy 127.0.0.1:$API_PORT
 }

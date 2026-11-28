@@ -87,7 +87,7 @@ ligne du `.gitignore` (et `dev/` pour la démo). Fusionnez les fichiers existant
 que la logique. À adapter : `project` et `namespace` (même valeur), les domaines,
 les daemons, `caddy:routes` et `app:setup`.
 
-Pour ajouter une application : ses `_HOST` / `_URL`, son daemon, son bloc dans
+Pour ajouter une application : ses `_DOMAIN` / `_URL`, son daemon, son bloc dans
 `caddy:routes`, et un `-u NOM_PORT` dans la commande de chaque application.
 
 **Commitez avant de créer des worktrees**, puis :
