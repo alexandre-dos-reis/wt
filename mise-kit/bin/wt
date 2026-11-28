@@ -7,7 +7,6 @@ usage() {
 usage :
   wt create <nouvelle-branche> [--from <ref>]   (défaut : HEAD)
   wt setup                                      démarrer le checkout courant
-  wt agent <branche> [commande...]              (défaut : claude)
   wt rm <branche> [--force]                     supprime le worktree ET sa base
   wt ls
 EOF
@@ -84,25 +83,6 @@ create() {
   start "$dir"
 }
 
-# réutilise le worktree ou la branche s'ils existent, sinon crée la branche
-agent() {
-  local branch=${1:?usage : wt agent <branche> [commande...]} dir; shift
-  [ "${1:-}" != "--" ] || shift
-  [ $# -gt 0 ] || set -- claude
-  dir=$(wt_path "$branch")
-  if [ -n "$dir" ]; then
-    start "$dir"
-  elif git show-ref --verify --quiet "refs/heads/$branch"; then
-    dir=$(new_dir "$branch")
-    git worktree add "$dir" "$branch"
-    start "$dir"
-  else
-    create "$branch"
-    dir=$(wt_path "$branch")
-  fi
-  cd "$dir" && exec mise exec -- "$@"
-}
-
 # s'exécute dans le worktree à supprimer, donc avec SES variables
 remove_inside() {
   local file
@@ -138,7 +118,7 @@ remove() {
 cmd=${1:-help}
 [ $# -eq 0 ] || shift
 case $cmd in
-  create|setup|agent) "$cmd" "$@" ;;
+  create|setup) "$cmd" "$@" ;;
   rm) remove "$@" ;;
   ls) git worktree list ;;
   help|-h|--help) usage ;;

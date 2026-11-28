@@ -96,8 +96,6 @@ Pour ajouter une application : ses `_DOMAIN` / `_URL`, son daemon, son bloc dans
     wt setup                                     # checkout principal
     wt create feat/login                         # nouvelle branche depuis HEAD
     wt create fix/bug --from origin/main         # depuis une branche, un tag ou un commit
-    wt agent feat/login                          # lance claude dans le worktree
-    wt agent fix/bug -- codex                    # autre terminal, autre agent
     wt ls
     wt rm feat/login                             # SUPPRIME la base ; garde la branche git
 
@@ -106,10 +104,16 @@ dans votre shell (`mise activate`). Sinon : `mise exec -- wt ...`.
 
 `wt create` refuse une branche qui existe déjà (localement ou sur `origin`, selon
 le dernier `git fetch`). La référence de `--from` doit contenir `bin/wt` ; elle
-n'est pas suivie comme upstream. Pour rouvrir une branche conservée après
-`wt rm`, utilisez `wt agent <branche>`. `wt agent` crée aussi la branche depuis
-HEAD si elle n'existe pas ; pour partir d'une branche d'`origin`, utilisez
-`wt create <nom-local> --from origin/<branche>`.
+n'est pas suivie comme upstream. Pour travailler avec un agent, lancez-le dans
+le dossier affiché par `wt create`.
+
+Pour rouvrir une branche conservée après `wt rm`, depuis le checkout principal :
+
+    git worktree add ../<projet>.worktrees/<dossier> <branche>
+    cd ../<projet>.worktrees/<dossier>
+    mise trust
+    mise exec -- wt setup
+
 Après un redémarrage de la machine : `wt setup` dans chaque worktree.
 
 Chaque projet a **sa propre instance Postgres**, déclarée dans son `mise.toml`
