@@ -8,6 +8,10 @@ pitchfork = "latest"
 
 [vars]
 project = "my-project"   # same value as [daemons_settings].namespace
+# Domain suffix, yours to choose: it is only resolved on this machine. Prefer a
+# reserved TLD (.test, .localhost): nobody can ever register it. With a real
+# one (.dev, .app) the browser's secure DNS may reach someone else's server.
+domain = "my-project.test"
 # branch name usable in a domain (63 characters max)
 branch = "{{ exec(command='git branch --show-current') | trim | slugify | truncate(length=63, end='') }}"
 # database: the branch name, 63 characters max (hashed when truncated)
@@ -19,8 +23,8 @@ APP_PROJECT = "{{ vars.project }}"
 APP_BRANCH = "{{ vars.branch }}"
 
 # Domains: the only thing the applications know about each other
-FRONT_DOMAIN = "{{ vars.branch }}.front.{{ vars.project }}"
-API_DOMAIN = "{{ vars.branch }}.api.{{ vars.project }}"
+FRONT_DOMAIN = "{{ vars.branch }}.front.{{ vars.domain }}"
+API_DOMAIN = "{{ vars.branch }}.api.{{ vars.domain }}"
 FRONT_URL = "https://{{ env.FRONT_DOMAIN }}"
 API_URL = "https://{{ env.API_DOMAIN }}"
 

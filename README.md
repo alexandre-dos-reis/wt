@@ -2,9 +2,9 @@
 
 One git worktree per branch, each with its own URLs, ports and database:
 
-    https://<branch>.<app>.my-project
+    https://<branch>.<app>.my-project.test
 
-    browser -> dnsmasq (*.my-project = 127.0.0.1)
+    browser -> dnsmasq (*.my-project.test = 127.0.0.1)
             -> Caddy :443 (internal TLS) -> 127.0.0.1:<worktree port>
     mise + pitchfork: each worktree's daemons
     1 Postgres instance per project: 1 database per worktree
@@ -74,25 +74,25 @@ full control over Caddy. Then:
 DNS, macOS:
 
     brew install dnsmasq
-    printf 'address=/my-project/127.0.0.1\nlocal=/my-project/\n' >> "$(brew --prefix)/etc/dnsmasq.conf"
+    printf 'address=/my-project.test/127.0.0.1\nlocal=/my-project.test/\n' >> "$(brew --prefix)/etc/dnsmasq.conf"
     sudo brew services start dnsmasq
     sudo mkdir -p /etc/resolver
-    echo 'nameserver 127.0.0.1' | sudo tee /etc/resolver/my-project
+    echo 'nameserver 127.0.0.1' | sudo tee /etc/resolver/my-project.test
 
 DNS, Linux with systemd-resolved — in the dnsmasq config:
 
     port=5354
     listen-address=127.0.0.1
     bind-interfaces
-    address=/my-project/127.0.0.1
-    local=/my-project/
+    address=/my-project.test/127.0.0.1
+    local=/my-project.test/
 
 then in `/etc/systemd/resolved.conf.d/my-project.conf`, and restart dnsmasq
 then systemd-resolved:
 
     [Resolve]
     DNS=127.0.0.1:5354
-    Domains=~my-project
+    Domains=~my-project.test
 
 In `~/.config/mise/config.toml`, only if the defaults in `mise.toml` do not
 suit you, plus `NODE_EXTRA_CA_CERTS` with the absolute path of Caddy's
@@ -108,9 +108,13 @@ suit you, plus `NODE_EXTRA_CA_CERTS` with the absolute path of Caddy's
   active config**. Do not use this kit as is if you add routes through the JSON
   API or start Caddy with `--resume`.
 - `{$VARIABLES}` in your Caddyfile must exist in your shell.
-- `my-project` is just a local suffix, not a reserved name. Type `https://` in
-  the browser, or the address may be taken for a search; the browser's secure
-  DNS (DoH) can bypass local resolution.
+- The domain suffix is yours, set by `domain` in `mise.toml`, and resolved on
+  this machine only. Prefer a reserved TLD — `.test` (RFC 2606) or
+  `.localhost` (RFC 6761) — which nobody can ever register. With a real one
+  (`.dev`, `.app`) the browser's secure DNS (DoH) bypasses local resolution and
+  may reach someone else's server with your dev requests; `.dev` is also
+  HSTS-preloaded, so no `http://` ever reaches Caddy.
+- Type `https://` in the browser, or the address may be taken for a search.
 
 ## Install, once per project
 
@@ -119,8 +123,9 @@ your project (plus `dev/` for the demo), merging with what you have. Then
 **commit, and run `mise trust` and `wt setup` in the main checkout.**
 
 Everything is configured in `mise.toml`; `bin/wt` holds only the logic. Adapt
-`project` and `namespace` (same value), the domains, the daemons, `app:setup`
-and `app:teardown`. To add an application: its `_DOMAIN` / `_URL`, its daemon,
+`project` and `namespace` (same value, no dot: they name the pitchfork
+namespace and the route file), `domain` (the URL suffix), the daemons,
+`app:setup` and `app:teardown`. To add an application: its `_DOMAIN` / `_URL`, its daemon,
 its block in `caddy:routes`, and a `-u NAME_PORT` in every application's
 command.
 
@@ -144,8 +149,9 @@ A project with no database keeps `bin/wt` as is: drop `[daemons.postgres]`, the
   `VITE_...` name). Vite proxy: `target: process.env.API_URL`,
   `changeOrigin: true`.
 - Database: `$DATABASE_URL`. CORS: allow exactly `$FRONT_URL`.
-- Cookies: no `Domain=.my-project`, or they are shared across branches.
-- Vite: `server.allowedHosts: ['.my-project']`. If HMR fails:
+- Cookies: no `Domain=my-project.test`, or they are shared across branches.
+  With a registrable suffix the browser accepts it, so the mistake is silent.
+- Vite: `server.allowedHosts: ['.my-project.test']`. If HMR fails:
   `server.hmr: { protocol: 'wss', clientPort: 443 }`.
 - `.env` and other git-ignored files are not copied into the worktrees.
 - Port separation applies to the daemons' environment. mise tasks and an
