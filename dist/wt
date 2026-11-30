@@ -19,7 +19,7 @@ version_command() {
 wt_usage() {
   if [[ -n $long_usage ]]; then
     printf "wt\n\n"
-    printf "  Worktree logic. Tool-agnostic and stateless: it writes nothing of its own,\n  and every project-specific action is a shell command read from an environment\n  variable (WT_SETUP, WT_TEARDOWN, and the optional WT_EXEC, WT_PRUNE). It is a\n  single command on your PATH, driving any project that exports the hooks.\n  See the README.\n\n"
+    printf "  Worktree logic. Tool-agnostic and stateless: it writes nothing of its own,\n  and every project-specific action is a shell command read from an environment\n  variable (WT_HOOK_SETUP, WT_HOOK_TEARDOWN, and the optional WT_EXEC and\n  WT_HOOK_PRUNE). It is a single command on your PATH, driving any project\n  that exports the hooks.\n  See the README.\n\n"
   else
     printf "wt - Worktree logic. Tool-agnostic and stateless: it writes nothing of its own,\n\n"
   fi
@@ -212,7 +212,7 @@ wt_ls_usage() {
 
 # :command.usage
 wt_remove_inside_usage() {
-  printf "wt remove-inside - Runs WT_TEARDOWN in the current worktree (used by wt rm)\n\n"
+  printf "wt remove-inside - Runs WT_HOOK_TEARDOWN in the current worktree (used by wt rm)\n\n"
 
   printf "%s\n" "Usage:"
   printf "  wt remove-inside\n"
@@ -302,11 +302,11 @@ inspect_args() {
 die() { echo "error: $*" >&2; exit 1; }
 
 # wt knows only these two hooks: the project says what they run.
-# with no argument: both hooks, so a missing WT_TEARDOWN is caught at setup
+# with no argument: both hooks, so a missing WT_HOOK_TEARDOWN is caught at setup
 # time, not once the worktree has resources that can no longer be cleaned up
 check_hooks() {
   local v missing="" vars=("$@")
-  [ $# -gt 0 ] || vars=(WT_SETUP WT_TEARDOWN)
+  [ $# -gt 0 ] || vars=(WT_HOOK_SETUP WT_HOOK_TEARDOWN)
   for v in "${vars[@]}"; do
     [ -n "${!v:-}" ] || missing="$missing $v"
   done
@@ -317,15 +317,16 @@ Each hook is a shell command, exported by whatever loads this project's
 environment (mise, direnv, a .env file...). Example, with mise:
 
   [env]
-  WT_SETUP = \"mise run app:setup\"        # everything this worktree needs to
-                                         # answer: dependencies, migrations,
-                                         # resources outside the repo,
-                                         # processes, routes. Prints its URLs.
-  WT_TEARDOWN = \"mise run app:teardown\"  # undoes all of it (wt rm)
+  WT_HOOK_SETUP = \"mise run app:setup\"        # everything this worktree needs
+                                              # to answer: dependencies,
+                                              # migrations, resources outside
+                                              # the repo, processes, routes.
+                                              # Prints its URLs.
+  WT_HOOK_TEARDOWN = \"mise run app:teardown\"  # undoes all of it (wt rm)
 
 Optional: WT_EXEC, a prefix that runs a command with a worktree's own
-environment (\"mise trust --quiet && mise exec --\"); WT_PRUNE, cleanup run in
-the main checkout after a worktree is removed."
+environment (\"mise trust --quiet && mise exec --\"); WT_HOOK_PRUNE, cleanup
+run in the main checkout after a worktree is removed."
 }
 
 # a hook is a shell command, not a program: it may use &&, pipes, variables
@@ -436,7 +437,7 @@ wt_setup_command() {
   # the hooks run at the root, even when wt is called from a subdirectory
   cd "$(git rev-parse --show-toplevel)"
   git symbolic-ref --quiet HEAD >/dev/null || die "detached HEAD"
-  run_hook WT_SETUP
+  run_hook WT_HOOK_SETUP
 
 }
 
@@ -456,7 +457,7 @@ wt_rm_command() {
   ( cd "$dir" && exec_in wt remove-inside )
   cd "$(root_dir)"
   git worktree remove ${force:+"$force"} "$dir"
-  [ -z "${WT_PRUNE:-}" ] || run_hook WT_PRUNE || echo "to do by hand: $WT_PRUNE" >&2
+  [ -z "${WT_HOOK_PRUNE:-}" ] || run_hook WT_HOOK_PRUNE || echo "to do by hand: $WT_HOOK_PRUNE" >&2
 
 }
 
@@ -473,9 +474,9 @@ wt_remove_inside_command() {
 
   # src/remove_inside_command.sh
   # runs inside the worktree being removed, hence with ITS variables
-  check_hooks WT_TEARDOWN   # WT_SETUP is useless here: never block a cleanup
+  check_hooks WT_HOOK_TEARDOWN   # WT_HOOK_SETUP is useless here: never block a cleanup
   # a failure aborts wt rm: the worktree stays, with its resources
-  run_hook WT_TEARDOWN
+  run_hook WT_HOOK_TEARDOWN
 
 }
 
