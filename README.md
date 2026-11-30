@@ -13,6 +13,7 @@ git and bash.
     wt clone <url> [dir]                bare repo in .bare + main checkout
     wt setup                            runs WT_SETUP in the current checkout
     wt create <branch> [--from <ref>]   new branch + worktree, then setup
+    wt checkout <branch>                fetch an existing origin branch, then setup
     wt ls
     wt rm <branch> [--force]            runs WT_TEARDOWN, removes the worktree
     wt help
@@ -23,6 +24,9 @@ git and bash.
 - `wt create` refuses a branch that already exists, locally or on `origin`, and
   a `--from` ref that does not contain `wt`. Prints the directory to start your
   agent in.
+- `wt checkout` is the other half: a branch that already exists on `origin`.
+  Reuses the local branch if you already have one, otherwise creates it
+  tracking `origin/<branch>`.
 - `wt rm` **keeps the git branch**, refuses the main checkout and uncommitted
   changes (unless `--force`), and aborts if `WT_TEARDOWN` fails: the worktree
   stays, with its resources.
