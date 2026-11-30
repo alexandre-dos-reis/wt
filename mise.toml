@@ -19,7 +19,6 @@ db_full = "{{ vars.branch | replace(from='-', to='_') }}"
 db = "{% if vars.db_full | length > 63 %}{{ vars.db_full | truncate(length=54, end='') }}_{{ vars.db_full | hash(len=8) }}{% else %}{{ vars.db_full }}{% endif %}"
 
 [env]
-APP_PROJECT = "{{ vars.project }}"
 APP_BRANCH = "{{ vars.branch }}"
 
 # Domains: the only thing the applications know about each other
@@ -35,19 +34,22 @@ DATABASE_URL = "postgresql://postgres@127.0.0.1:{{ env.PGPORT }}/{{ vars.db }}" 
 # when the project was cloned with `wt clone`)
 MAIN_DIR = '''{{ exec(command="git worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} /^HEAD /{print p; exit}'") | trim }}'''
 
-# What bin/wt calls in this project: it knows no other name.
-WT_SETUP = "app:setup"        # prepares this worktree
-WT_TEARDOWN = "app:teardown"  # destroys what WT_SETUP created (wt rm)
-WT_ROUTES = "caddy:routes"    # this worktree's Caddy blocks
-WT_DAEMONS = "apps"           # daemon group started by each worktree
-
-# this project's `wt` command
-_.path = ["{{ config_root }}/bin"]
+# What bin/wt runs in this project: shell commands, so wt itself knows nothing
+# about mise. Another project could point these at make, npm or a script.
+WT_SETUP = "mise run app:setup"        # makes this worktree answer
+WT_TEARDOWN = "mise run app:teardown"  # undoes it (wt rm)
+# runs a command with a worktree's own environment (wt create, wt rm)
+WT_EXEC = "mise trust --quiet && mise exec --"
+# in the main checkout, after a removal: frees the ports, then drops the route
+WT_PRUNE = "mise --yes daemons prune; mise run caddy:reload"
 
 # Machine: defaults, overridable in ~/.config/mise/config.toml
 CADDYFILE = "{{ env.CADDYFILE | default(value='/etc/caddy/Caddyfile') }}"
 CADDY_ADMIN = "{{ env.CADDY_ADMIN | default(value='unix//run/caddy/admin.sock') }}"
-CADDY_SITES_DIR = "{{ env.CADDY_SITES_DIR | default(value='/etc/caddy/sites') }}"
+
+# this project's `wt` command
+_.path = ["{{ config_root }}/bin"]
+
 
 [daemons_settings]
 namespace = "my-project"   # mise appends a suffix in each worktree
@@ -79,7 +81,9 @@ proxy = false
 ready_cmd = 'curl -fsS "http://127.0.0.1:$FRONT_PORT/health" >/dev/null'
 depends = ["api"]
 
-# The only place, along with the daemons, that maps a domain to a port
+# The only place, along with the daemons, that maps a domain to a port.
+# Printed on standard output: nothing is written to disk. mise derives the
+# ports from the namespace, so they are known even when nothing runs yet.
 [tasks."caddy:routes"]
 quiet = true
 run = '''
@@ -93,6 +97,29 @@ $API_DOMAIN {
 	reverse_proxy 127.0.0.1:$API_PORT
 }
 EOF
+'''
+
+# Caddy's whole config, rebuilt from the environment of every worktree and
+# pushed on standard input: no per-worktree file to write, include or clean up.
+# Importing CADDYFILE keeps the machine's global options (and any other site).
+[tasks."caddy:reload"]
+description = "Rebuild Caddy's config from every worktree of this project"
+run = '''
+set -eu
+config="import \"$CADDYFILE\"
+"
+for d in $(git worktree list --porcelain | awk '/^worktree /{print substr($0,10)}'); do
+    if [ -f "$d/mise.toml" ]; then
+        # a worktree that is not set up yet prints nothing: it is simply absent
+        if routes=$(mise -C "$d" run caddy:routes 2>/dev/null); then
+            config="$config$routes
+"
+        else
+            echo "no routes from $d (not set up?)" >&2
+        fi
+    fi
+done
+printf '%s' "$config" | caddy reload --config /dev/stdin --adapter caddyfile --address "$CADDY_ADMIN"
 '''
 
 [tasks."db:start"]
@@ -114,16 +141,35 @@ depends = ["db:start"]
 run = '''
 set -eu
 case $PGDATABASE in postgres|template0|template1) echo "system database: $PGDATABASE" >&2; exit 1;; esac
+# two branches whose slug collides share this database: it is not ours to drop
+for d in $(git worktree list --porcelain | awk '/^worktree /{print substr($0,10)}'); do
+    if [ "$d" != "$PWD" ] && [ -f "$d/mise.toml" ]; then
+        if [ "$(mise -C "$d" exec -- printenv PGDATABASE 2>/dev/null || true)" = "$PGDATABASE" ]; then
+            echo "database kept: $d also uses $PGDATABASE" >&2
+            exit 0
+        fi
+    fi
+done
 mise -C "$MAIN_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS \"$PGDATABASE\" WITH (FORCE)"
 '''
 
-# The two hooks bin/wt calls: prepare, then destroy, this worktree's resources
-# living outside the repo (here a Postgres database).
+# The two hooks bin/wt calls. Everything this worktree needs, in order: the
+# resources outside the repo, the dependencies, the processes, then the routes
+# (which need the ports the daemons just got). Ends with the URLs, which is all
+# `wt setup` and `wt create` print.
 [tasks."app:setup"]
 depends = ["db:create"]
-run = "echo 'add here: npm ci && npm run db:migrate'"
+run = '''
+echo 'add here: npm ci && npm run db:migrate'
+mise daemons start apps
+mise run caddy:reload
+printf '%s\n' "$FRONT_URL" "$API_URL"
+'''
 
 [tasks."app:teardown"]
-depends = ["db:drop"]
-run = "echo 'add here the teardown of your other resources'"
+run = '''
+mise daemons stop || true   # nothing ever started: must not block wt rm
+mise run db:drop
+echo 'add here the teardown of your other resources'
+'''
