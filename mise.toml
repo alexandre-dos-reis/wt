@@ -1,0 +1,16 @@
+# bashly comes from the Gemfile (master commit, pinned in Gemfile.lock), not a
+# mise tool: no mise backend installs a gem from a git ref. bin/ holds its
+# binstub, so `bashly` on PATH in this project is that commit. It runs on the
+# system ruby: mise's ruby has to compile on NixOS, and fails.
+[env]
+_.path = ["bin"]
+
+[tasks.setup]
+description = "install bashly and its binstub"
+run = "bundle install && bundle binstubs bashly --force"
+
+[tasks.build]
+description = "generate dist/wt from src/"
+run = "bashly generate"
+sources = ["src/**/*", "bashly-settings.yml"]
+outputs = ["dist/wt"]

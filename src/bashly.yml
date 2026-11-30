@@ -1,0 +1,79 @@
+name: wt
+version: 0.1.0
+help: |-
+  Worktree logic. Tool-agnostic and stateless: it writes nothing of its own,
+  and every project-specific action is a shell command read from an environment
+  variable (WT_SETUP, WT_TEARDOWN, and the optional WT_EXEC, WT_PRUNE). It is a
+  single command on your PATH, driving any project that exports the hooks.
+  See the README.
+
+commands:
+  - name: clone
+    help: bare repo + main checkout
+    args:
+      - name: url
+        help: Repository to clone
+        required: true
+      - name: dir
+        help: "Target directory (default: the name in the url)"
+        completions:
+          options: [directories]
+
+  - name: create
+    help: New branch, its worktree, and its setup
+    args:
+      - name: branch
+        help: Branch to create
+        required: true
+    flags:
+      - long: --from
+        arg: ref
+        help: Reference to branch from
+        default: HEAD
+        completions:
+          dynamic:
+            - git branch --format='%(refname:short)'
+            - git tag
+
+  - name: checkout
+    help: Existing branch on origin
+    args:
+      - name: branch
+        help: Branch to check out
+        required: true
+        completions:
+          dynamic:
+            # -r lists origin/HEAD too, which is not a branch
+            - "git branch -r --format='%(refname:lstrip=3)' | grep -v '^HEAD$'"
+
+  - name: setup
+    help: Start the current checkout
+
+  - name: rm
+    help: Removes the worktree AND its resources
+    args:
+      - name: branch
+        help: Branch whose worktree to remove
+        required: true
+        completions:
+          # only branches that actually have a worktree
+          dynamic:
+            - "git worktree list --porcelain | sed -n 's|^branch refs/heads/||p'"
+    flags:
+      - long: --force
+        help: Remove even with uncommitted changes
+
+  - name: ls
+    help: List the worktrees
+
+  - name: completions
+    help: "Print the completion script for a shell (source it: see the README)"
+    args:
+      - name: shell
+        help: Shell to generate completions for
+        allowed: [bash, fish, zsh]
+        default: bash
+
+  - name: remove-inside
+    help: Runs WT_TEARDOWN in the current worktree (used by wt rm)
+    private: true

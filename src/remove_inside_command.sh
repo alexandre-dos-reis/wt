@@ -1,0 +1,4 @@
+# runs inside the worktree being removed, hence with ITS variables
+check_hooks
+# a failure aborts wt rm: the worktree stays, with its resources
+run_hook WT_TEARDOWN
