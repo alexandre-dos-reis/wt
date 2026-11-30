@@ -3,9 +3,9 @@ version: 0.1.0
 help: |-
   Worktree logic. Tool-agnostic and stateless: it writes nothing of its own,
   and every project-specific action is a shell command read from an environment
-  variable (WT_HOOK_SETUP, WT_HOOK_TEARDOWN, and the optional WT_EXEC and
-  WT_HOOK_PRUNE). It is a single command on your PATH, driving any project
-  that exports the hooks.
+  variable (WT_HOOK_SETUP, WT_HOOK_TEARDOWN, WT_HOOK_PRUNE, WT_EXEC). All of
+  them are optional: with none, wt is plain git plumbing. It is a single
+  command on your PATH, driving any project that exports the hooks.
   See the README.
 
 commands:

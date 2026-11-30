@@ -74,11 +74,13 @@ candidates without descriptions: it has no way to display them.
   A failed `WT_HOOK_SETUP` names the directory it left behind: the worktree is
   there, only the hook has to be retried.
 
-## The two hooks
+## The hooks
 
 Export them however your project loads its environment (mise, direnv, a `.env`
-file, your shell). Each is a shell command, so `&&` and pipes are fine; a
-missing one stops `wt`, which prints an example to copy.
+file, your shell). Each is a shell command, so `&&` and pipes are fine. **All
+of them are optional**: `wt` skips what you did not define and says so, so with
+none of them it is plain git plumbing. Nothing forces you to pair a setup with
+a teardown either -- a `npm ci` has nothing to undo.
 
     WT_HOOK_SETUP="make worktree-setup"          # everything this worktree
                                                  # needs to become usable, and
@@ -87,7 +89,7 @@ missing one stops `wt`, which prints an example to copy.
                                                  # wt prints.
     WT_HOOK_TEARDOWN="make worktree-teardown"    # undoes all of it (wt rm)
 
-Two optional ones: `WT_EXEC`, a prefix that runs `wt` with a *target*
+Two more: `WT_EXEC`, a prefix that runs `wt` with a *target*
 worktree's environment (`mise exec --`; empty means the environment follows the
 directory, as with direnv); `WT_HOOK_PRUNE`, cleanup run in the main
 checkout once the worktree is gone, for what only makes sense then.
