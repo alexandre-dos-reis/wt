@@ -49,11 +49,17 @@ wt_path() {  # directory of the worktree holding branch $1
     git worktree list --porcelain | awk -v b="branch refs/heads/$1" \
         '/^worktree /{p=substr($0,10)} $0==b{print p}'
 }
-# main checkout: the first entry is not a worktree when the repo is bare
+common_dir() { git rev-parse --path-format=absolute --git-common-dir; }
+# where the worktrees live: next to .bare, flat. git worktree list is sorted by
+# path, so it cannot tell us which checkout is which.
+root_dir() { dirname "$(common_dir)"; }
+new_dir() { echo "$(root_dir)/${1//\//-}"; }
+# main checkout: the worktree on the repo's own HEAD, i.e. the default branch
 main_dir() {
-    git worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} /^HEAD /{print p; exit}'
+    local branch
+    branch=$(git -C "$(common_dir)" symbolic-ref --quiet --short HEAD) || branch=""
+    wt_path "$branch"
 }
-new_dir() { echo "$(main_dir).worktrees/${1//\//-}"; }
 # sets a worktree up with ITS variables (wt comes from the PATH)
 start() {
     ( cd "$1" && exec_in wt setup )
@@ -148,7 +154,7 @@ remove() {
     [ "$force" = --force ] || [ -z "$(git -C "$dir" status --porcelain)" ] \
         || die "uncommitted changes in $dir (--force to lose them)"
     ( cd "$dir" && exec_in wt remove-inside )
-    cd "$main"
+    cd "$(root_dir)"
     git worktree remove ${force:+"$force"} "$dir"
     [ -z "${WT_PRUNE:-}" ] || run_hook WT_PRUNE || echo "to do by hand: $WT_PRUNE" >&2
 }

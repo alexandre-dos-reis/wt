@@ -19,7 +19,7 @@ git and bash.
     wt help
 
 - `wt clone` replaces `git clone`: repository in `<dir>/.bare`, main checkout in
-  `<dir>/<default branch>`, later worktrees in `<main checkout>.worktrees/`. It
+  `<dir>/<default branch>`, later worktrees as its siblings. It
   reads no variable, so any copy of the script can clone any repository.
 - `wt create` refuses a branch that already exists, locally or on `origin`.
   Prints the directory to start your agent in.
