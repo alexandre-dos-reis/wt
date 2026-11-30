@@ -594,18 +594,21 @@ parse_requirements() {
   esac
 
   # :command.parse_requirements_while
-  local options_ended=false
-  local parse_key
-
   while [[ $# -gt 0 ]]; do
     key="$1"
-    parse_key="$key"
-    [[ $options_ended == true ]] && parse_key=
-    case "$parse_key" in
+    case "$key" in
 
       --)
         shift
-        options_ended=true
+        while [[ $# -gt 0 ]]; do
+          key="$1"
+          # :command.parse_requirements_case
+          # :command.parse_requirements_case_simple
+          printf "invalid argument: %s\n" "$key" >&2
+          exit 1
+
+        done
+        break
         ;;
 
       -?*)
@@ -651,18 +654,31 @@ wt_clone_parse_requirements() {
   action="clone"
 
   # :command.parse_requirements_while
-  local options_ended=false
-  local parse_key
-
   while [[ $# -gt 0 ]]; do
     key="$1"
-    parse_key="$key"
-    [[ $options_ended == true ]] && parse_key=
-    case "$parse_key" in
+    case "$key" in
 
       --)
         shift
-        options_ended=true
+        while [[ $# -gt 0 ]]; do
+          key="$1"
+          # :command.parse_requirements_case
+          # :command.parse_requirements_case_simple
+          # :argument.case
+          if [[ -z ${args['url']+x} ]]; then
+            args['url']=$1
+            shift
+          # :argument.case
+          elif [[ -z ${args['dir']+x} ]]; then
+            args['dir']=$1
+            shift
+          else
+            printf "invalid argument: %s\n" "$key" >&2
+            exit 1
+          fi
+
+        done
+        break
         ;;
 
       -?*)
@@ -725,14 +741,9 @@ wt_create_parse_requirements() {
   action="create"
 
   # :command.parse_requirements_while
-  local options_ended=false
-  local parse_key
-
   while [[ $# -gt 0 ]]; do
     key="$1"
-    parse_key="$key"
-    [[ $options_ended == true ]] && parse_key=
-    case "$parse_key" in
+    case "$key" in
       # :flag.case
       --from)
 
@@ -749,7 +760,21 @@ wt_create_parse_requirements() {
 
       --)
         shift
-        options_ended=true
+        while [[ $# -gt 0 ]]; do
+          key="$1"
+          # :command.parse_requirements_case
+          # :command.parse_requirements_case_simple
+          # :argument.case
+          if [[ -z ${args['branch']+x} ]]; then
+            args['branch']=$1
+            shift
+          else
+            printf "invalid argument: %s\n" "$key" >&2
+            exit 1
+          fi
+
+        done
+        break
         ;;
 
       -?*)
@@ -811,18 +836,27 @@ wt_checkout_parse_requirements() {
   action="checkout"
 
   # :command.parse_requirements_while
-  local options_ended=false
-  local parse_key
-
   while [[ $# -gt 0 ]]; do
     key="$1"
-    parse_key="$key"
-    [[ $options_ended == true ]] && parse_key=
-    case "$parse_key" in
+    case "$key" in
 
       --)
         shift
-        options_ended=true
+        while [[ $# -gt 0 ]]; do
+          key="$1"
+          # :command.parse_requirements_case
+          # :command.parse_requirements_case_simple
+          # :argument.case
+          if [[ -z ${args['branch']+x} ]]; then
+            args['branch']=$1
+            shift
+          else
+            printf "invalid argument: %s\n" "$key" >&2
+            exit 1
+          fi
+
+        done
+        break
         ;;
 
       -?*)
@@ -881,18 +915,21 @@ wt_setup_parse_requirements() {
   action="setup"
 
   # :command.parse_requirements_while
-  local options_ended=false
-  local parse_key
-
   while [[ $# -gt 0 ]]; do
     key="$1"
-    parse_key="$key"
-    [[ $options_ended == true ]] && parse_key=
-    case "$parse_key" in
+    case "$key" in
 
       --)
         shift
-        options_ended=true
+        while [[ $# -gt 0 ]]; do
+          key="$1"
+          # :command.parse_requirements_case
+          # :command.parse_requirements_case_simple
+          printf "invalid argument: %s\n" "$key" >&2
+          exit 1
+
+        done
+        break
         ;;
 
       -?*)
@@ -938,14 +975,9 @@ wt_rm_parse_requirements() {
   action="rm"
 
   # :command.parse_requirements_while
-  local options_ended=false
-  local parse_key
-
   while [[ $# -gt 0 ]]; do
     key="$1"
-    parse_key="$key"
-    [[ $options_ended == true ]] && parse_key=
-    case "$parse_key" in
+    case "$key" in
       # :flag.case
       --force)
 
@@ -956,7 +988,21 @@ wt_rm_parse_requirements() {
 
       --)
         shift
-        options_ended=true
+        while [[ $# -gt 0 ]]; do
+          key="$1"
+          # :command.parse_requirements_case
+          # :command.parse_requirements_case_simple
+          # :argument.case
+          if [[ -z ${args['branch']+x} ]]; then
+            args['branch']=$1
+            shift
+          else
+            printf "invalid argument: %s\n" "$key" >&2
+            exit 1
+          fi
+
+        done
+        break
         ;;
 
       -?*)
@@ -1015,18 +1061,21 @@ wt_ls_parse_requirements() {
   action="ls"
 
   # :command.parse_requirements_while
-  local options_ended=false
-  local parse_key
-
   while [[ $# -gt 0 ]]; do
     key="$1"
-    parse_key="$key"
-    [[ $options_ended == true ]] && parse_key=
-    case "$parse_key" in
+    case "$key" in
 
       --)
         shift
-        options_ended=true
+        while [[ $# -gt 0 ]]; do
+          key="$1"
+          # :command.parse_requirements_case
+          # :command.parse_requirements_case_simple
+          printf "invalid argument: %s\n" "$key" >&2
+          exit 1
+
+        done
+        break
         ;;
 
       -?*)
@@ -1072,18 +1121,21 @@ wt_remove_inside_parse_requirements() {
   action="remove-inside"
 
   # :command.parse_requirements_while
-  local options_ended=false
-  local parse_key
-
   while [[ $# -gt 0 ]]; do
     key="$1"
-    parse_key="$key"
-    [[ $options_ended == true ]] && parse_key=
-    case "$parse_key" in
+    case "$key" in
 
       --)
         shift
-        options_ended=true
+        while [[ $# -gt 0 ]]; do
+          key="$1"
+          # :command.parse_requirements_case
+          # :command.parse_requirements_case_simple
+          printf "invalid argument: %s\n" "$key" >&2
+          exit 1
+
+        done
+        break
         ;;
 
       -?*)

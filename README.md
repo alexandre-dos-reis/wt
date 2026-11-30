@@ -21,43 +21,39 @@ git and bash.
 
 ## Completions
 
-Completions come from [carapace](https://carapace.sh): `scripts/completions.ts`
-turns `src/bashly.yml` into a carapace spec, `dist/wt.yaml`, and carapace emits
-`dist/wt.bash`, `dist/wt.fish` and `dist/wt.zsh` from it (`mise run build`).
-Every command and flag carries its help text, which bashly's own completions
-cannot.
-
-carapace has to be installed, and it needs two files: the spec, which holds the
-commands, and the script, which routes your shell to carapace.
-
-```bash
-cp dist/wt.yaml ~/.config/carapace/specs/wt.yaml
-```
+`dist/wt.bash`, `dist/wt.fish` and `dist/wt.zsh` are generated from
+`src/bashly.yml` (`mise run build`): `scripts/bashly-to-usage.ts` translates it
+into the [complgen](https://github.com/adaszko/complgen) grammar
+`dist/wt.usage`, and complgen compiles that into one standalone script per
+shell, with the help text of every command and flag. They need nothing but
+your shell -- no completion engine to install. Drop in the one for yours:
 
 ```fish
+# fish: autoloaded by filename
 cp dist/wt.fish ~/.config/fish/completions/wt.fish
 ```
 
 ```bash
+# bash: needs the bash-completion package, which loads by command name
 mkdir -p ~/.local/share/bash-completion/completions
 cp dist/wt.bash ~/.local/share/bash-completion/completions/wt
 ```
 
 ```zsh
+# zsh: the file must be named _wt, in a directory on $fpath before compinit
 mkdir -p ~/.zsh/completions
 cp dist/wt.zsh ~/.zsh/completions/_wt
 # then, in ~/.zshrc above compinit:  fpath=(~/.zsh/completions $fpath)
 ```
 
-The spec is not optional, and its name matters: carapace ships a completer for
-an unrelated tool also called `wt`, and serves that one until a spec of the
-same name shadows it. carapace reads specs from
-`$XDG_CONFIG_HOME/carapace/specs` only -- as of 1.8.5, neither `/etc` nor a
-`CARAPACE_SPECS` variable works, whatever the docs say.
+Nothing happens in zsh? `rm -f ~/.zcompdump*` and restart the shell. If you
+package wt, do the same drop in the build: `installShellCompletion --cmd wt
+--fish dist/wt.fish` on Nix.
 
 Branch and ref candidates are read from git when you press Tab:
 `wt checkout <Tab>` lists origin's branches, `wt rm <Tab>` only branches that
-have a worktree, `wt create --from <Tab>` branches and tags.
+have a worktree, `wt create --from <Tab>` branches and tags. bash shows the
+candidates without descriptions: it has no way to display them.
 
 - `wt clone` replaces `git clone`: repository in `<dir>/.bare`, main checkout in
   `<dir>/<default branch>`, later worktrees as its siblings. It
