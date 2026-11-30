@@ -39,7 +39,7 @@ MAIN_DIR = '''{{ exec(command="git worktree list --porcelain | awk '/^worktree /
 # about mise. Another project could point these at make, npm or a script.
 WT_SETUP = "mise run app:setup"        # makes this worktree answer
 WT_TEARDOWN = "mise run app:teardown"  # undoes it (wt rm)
-# runs a command with a worktree's own environment (wt create, wt rm)
+# runs a command with a worktree's own environment (wt checkout, wt rm)
 WT_EXEC = "mise trust --quiet && mise exec --"
 # in the main checkout, after a removal: frees the ports, then drops the route
 WT_PRUNE = "mise --yes daemons prune; mise run caddy:reload"
@@ -158,7 +158,7 @@ mise -C "$MAIN_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=
 # The two hooks ./wt calls. Everything this worktree needs, in order: the
 # resources outside the repo, the dependencies, the processes, then the routes
 # (which need the ports the daemons just got). Ends with the URLs, which is all
-# `wt setup` and `wt create` print.
+# `wt setup` and `wt checkout` print.
 [tasks."app:setup"]
 depends = ["db:create"]
 run = '''

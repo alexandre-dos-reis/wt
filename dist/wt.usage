@@ -1,13 +1,11 @@
 # generated from src/bashly.yml by scripts/bashly-to-usage.ts -- do not edit
 wt (clone "bare repo + main checkout" [--help "Show this help"] [-h "Show this help"] <CLONE-URL> [<DIRECTORY>]
-   | create "New branch, its worktree, and its setup" [--from "Reference to branch from" <CREATE-REF>] [--help "Show this help"] [-h "Show this help"] <CREATE-BRANCH>
-   | checkout "Existing branch on origin" [--help "Show this help"] [-h "Show this help"] <CHECKOUT-BRANCH>
+   | checkout "Branch and worktree, then its setup" [--new-branch "Create the branch instead of checking it out"] [-b "Create the branch instead of checking it out"] [--from "Reference to branch from, with -b (default: HEAD)" <CHECKOUT-REF>] [--help "Show this help"] [-h "Show this help"] <CHECKOUT-BRANCH>
    | setup "Start the current checkout" [--help "Show this help"] [-h "Show this help"]
    | rm "Removes the worktree AND its resources" [--force "Remove even with uncommitted changes"] [--help "Show this help"] [-h "Show this help"] <RM-BRANCH>
    | ls "List the worktrees" [--help "Show this help"] [-h "Show this help"]
    );
 <CLONE-URL> ::= {{{ true }}};
-<CREATE-REF> ::= {{{ git branch --format='%(refname:short)'; git tag }}};
-<CREATE-BRANCH> ::= {{{ true }}};
-<CHECKOUT-BRANCH> ::= {{{ git branch -r --format='%(refname:lstrip=3)' | grep -v '^HEAD$' }}};
+<CHECKOUT-REF> ::= {{{ git branch --format='%(refname:short)'; git tag }}};
+<CHECKOUT-BRANCH> ::= {{{ git branch --format='%(refname:short)'; git branch -r --format='%(refname:lstrip=3)' | grep -v '^HEAD$' }}};
 <RM-BRANCH> ::= {{{ git worktree list --porcelain | sed -n 's|^branch refs/heads/||p' }}};

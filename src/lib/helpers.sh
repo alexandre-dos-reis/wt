@@ -1,9 +1,12 @@
 die() { echo "error: $*" >&2; exit 1; }
 
 # wt knows only these two hooks: the project says what they run.
+# with no argument: both hooks, so a missing WT_TEARDOWN is caught at setup
+# time, not once the worktree has resources that can no longer be cleaned up
 check_hooks() {
-  local v missing=""
-  for v in WT_SETUP WT_TEARDOWN; do
+  local v missing="" vars=("$@")
+  [ $# -gt 0 ] || vars=(WT_SETUP WT_TEARDOWN)
+  for v in "${vars[@]}"; do
     [ -n "${!v:-}" ] || missing="$missing $v"
   done
   [ -z "$missing" ] && return 0
@@ -52,6 +55,8 @@ main_dir() {
 # sets a worktree up with ITS variables (wt comes from the PATH)
 # bashly’s generated entry point is already called start()
 start_worktree() {
-  ( cd "$1" && exec_in wt setup )
+  # the directory is named even when the setup fails: it exists, and the hook
+  # can be retried in place with `wt setup`
+  ( cd "$1" && exec_in wt setup ) || die "setup failed in $1 (fix it, then: wt setup)"
   echo "directory: $1"
 }

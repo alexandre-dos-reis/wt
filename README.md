@@ -13,8 +13,9 @@ git and bash.
 
     wt clone <url> [dir]                bare repo in .bare + main checkout
     wt setup                            runs WT_SETUP in the current checkout
-    wt create <branch> [--from <ref>]   new branch + worktree, then setup
-    wt checkout <branch>                fetch an existing origin branch, then setup
+    wt checkout <branch>                its worktree, then setup
+    wt checkout -b <branch> [--from <ref>]
+                                        new branch + worktree, then setup
     wt ls
     wt rm <branch> [--force]            runs WT_TEARDOWN, removes the worktree
     wt --help
@@ -51,22 +52,27 @@ package wt, do the same drop in the build: `installShellCompletion --cmd wt
 --fish dist/wt.fish` on Nix.
 
 Branch and ref candidates are read from git when you press Tab:
-`wt checkout <Tab>` lists origin's branches, `wt rm <Tab>` only branches that
-have a worktree, `wt create --from <Tab>` branches and tags. bash shows the
+`wt checkout <Tab>` lists local and origin branches, `wt rm <Tab>` only
+branches that have a worktree, `wt checkout --from <Tab>` branches and tags. bash shows the
 candidates without descriptions: it has no way to display them.
 
 - `wt clone` replaces `git clone`: repository in `<dir>/.bare`, main checkout in
   `<dir>/<default branch>`, later worktrees as its siblings. It
   reads no variable, so any copy of the script can clone any repository.
-- `wt create` refuses a branch that already exists, locally or on `origin`.
-  Prints the directory to start your agent in.
-- `wt checkout` is the other half: a branch that already exists on `origin`.
-  Reuses the local branch if you already have one, otherwise creates it
-  tracking `origin/<branch>`.
+- `wt checkout` takes the local branch if you have one -- it may be ahead of
+  `origin`, and no fetch is needed. Otherwise it fetches and creates it
+  tracking `origin/<branch>`. Prints the directory to start your agent in.
+  On a branch that already has a worktree it is a no-op plus `wt setup`, so it
+  is safe to repeat; a directory in the way that is *not* that worktree (two
+  branch names can slugify to the same one) stops it.
+- `wt checkout -b` creates the branch instead, from `--from` (default `HEAD`),
+  and refuses one that already exists, locally or on `origin`.
 - `wt rm` **keeps the git branch**, refuses the main checkout and uncommitted
   changes (unless `--force`), and aborts if `WT_TEARDOWN` fails: the worktree
   stays, with its resources.
 - `wt setup` again in each worktree after a machine restart, or a failed setup.
+  A failed `WT_SETUP` names the directory it left behind: the worktree is
+  there, only the hook has to be retried.
 
 ## The two hooks
 

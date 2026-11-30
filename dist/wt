@@ -32,8 +32,7 @@ wt_usage() {
   # :command.usage_commands
   printf "%s\n" "Commands:"
   printf "  %s   bare repo + main checkout\n" "clone        "
-  printf "  %s   New branch, its worktree, and its setup\n" "create       "
-  printf "  %s   Existing branch on origin\n" "checkout     "
+  printf "  %s   Branch and worktree, then its setup\n" "checkout     "
   printf "  %s   Start the current checkout\n" "setup        "
   printf "  %s   Removes the worktree AND its resources\n" "rm           "
   printf "  %s   List the worktrees\n" "ls           "
@@ -91,12 +90,12 @@ wt_clone_usage() {
 }
 
 # :command.usage
-wt_create_usage() {
-  printf "wt create - New branch, its worktree, and its setup\n\n"
+wt_checkout_usage() {
+  printf "wt checkout - Branch and worktree, then its setup\n\n"
 
   printf "%s\n" "Usage:"
-  printf "  wt create BRANCH [OPTIONS]\n"
-  printf "  wt create --help | -h\n"
+  printf "  wt checkout BRANCH [OPTIONS]\n"
+  printf "  wt checkout --help | -h\n"
   echo
 
   # :command.long_usage
@@ -106,9 +105,13 @@ wt_create_usage() {
 
     # :command.usage_flags
     # :flag.usage
+    printf "  %s\n" "--new-branch, -b"
+    printf "    Create the branch instead of checking it out\n"
+    echo
+
+    # :flag.usage
     printf "  %s\n" "--from REF"
-    printf "    Reference to branch from\n"
-    printf "    %s\n" "Default: HEAD"
+    printf "    Reference to branch from, with -b (default: HEAD)\n"
     echo
 
     # :command.usage_fixed_flags
@@ -121,37 +124,7 @@ wt_create_usage() {
 
     # :argument.usage
     printf "  %s\n" "BRANCH"
-    printf "    Branch to create\n"
-    echo
-
-  fi
-}
-
-# :command.usage
-wt_checkout_usage() {
-  printf "wt checkout - Existing branch on origin\n\n"
-
-  printf "%s\n" "Usage:"
-  printf "  wt checkout BRANCH\n"
-  printf "  wt checkout --help | -h\n"
-  echo
-
-  # :command.long_usage
-  if [[ -n "$long_usage" ]]; then
-    # :command.usage_options
-    printf "%s\n" "Options:"
-
-    # :command.usage_fixed_flags
-    printf "  %s\n" "--help, -h"
-    printf "    Show this help\n"
-    echo
-
-    # :command.usage_args
-    printf "%s\n" "Arguments:"
-
-    # :argument.usage
-    printf "  %s\n" "BRANCH"
-    printf "    Branch to check out\n"
+    printf "    Branch to check out, or to create with -b\n"
     echo
 
   fi
@@ -329,9 +302,12 @@ inspect_args() {
 die() { echo "error: $*" >&2; exit 1; }
 
 # wt knows only these two hooks: the project says what they run.
+# with no argument: both hooks, so a missing WT_TEARDOWN is caught at setup
+# time, not once the worktree has resources that can no longer be cleaned up
 check_hooks() {
-  local v missing=""
-  for v in WT_SETUP WT_TEARDOWN; do
+  local v missing="" vars=("$@")
+  [ $# -gt 0 ] || vars=(WT_SETUP WT_TEARDOWN)
+  for v in "${vars[@]}"; do
     [ -n "${!v:-}" ] || missing="$missing $v"
   done
   [ -z "$missing" ] && return 0
@@ -380,7 +356,9 @@ main_dir() {
 # sets a worktree up with ITS variables (wt comes from the PATH)
 # bashly’s generated entry point is already called start()
 start_worktree() {
-  ( cd "$1" && exec_in wt setup )
+  # the directory is named even when the setup fails: it exists, and the hook
+  # can be retried in place with `wt setup`
+  ( cd "$1" && exec_in wt setup ) || die "setup failed in $1 (fix it, then: wt setup)"
   echo "directory: $1"
 }
 
@@ -410,38 +388,40 @@ wt_clone_command() {
 }
 
 # :command.function
-wt_create_command() {
-
-  # src/create_command.sh
-  local branch=${args[branch]} from=${args[--from]} dir
-  git check-ref-format --branch "$branch" >/dev/null 2>&1 || die "invalid branch name: $branch"
-  ! git show-ref --verify --quiet "refs/heads/$branch" || die "branch '$branch' already exists"
-  ! git show-ref --verify --quiet "refs/remotes/origin/$branch" \
-    || die "branch '$branch' already exists on origin"
-  git rev-parse --verify --quiet "$from^{commit}" >/dev/null || die "reference not found: $from"
-  # check before creating anything
-  dir=$(new_dir "$branch")
-  [ ! -e "$dir" ] || die "directory already exists: $dir"
-  git worktree add --no-track -b "$branch" "$dir" "$from"
-  start_worktree "$dir"
-
-}
-
-# :command.function
 wt_checkout_command() {
 
   # src/checkout_command.sh
-  # a branch someone else pushed: fetch it, then the same worktree + setup
-  local branch=${args[branch]} dir
-  git fetch origin
-  git show-ref --verify --quiet "refs/remotes/origin/$branch" \
-    || die "no branch '$branch' on origin (wt create makes a new one)"
+  local branch=${args[branch]} new=${args[--new-branch]:-} from=${args[--from]:-} dir
+  [ -n "$new" ] || [ -z "$from" ] || die "--from only makes sense with -b"
+  if [ -n "$new" ]; then
+    git check-ref-format --branch "$branch" >/dev/null 2>&1 || die "invalid branch name: $branch"
+    ! git show-ref --verify --quiet "refs/heads/$branch" \
+      || die "branch '$branch' already exists (wt checkout '$branch' takes it)"
+    # not what git does: -b would branch off HEAD. Here it is almost always a
+    # typo or a stale idea of what origin holds, and silently forking someone
+    # else's branch name is worse than stopping.
+    ! git show-ref --verify --quiet "refs/remotes/origin/$branch" \
+      || die "branch '$branch' already exists on origin (wt checkout '$branch' takes it)"
+    git rev-parse --verify --quiet "${from:=HEAD}^{commit}" >/dev/null || die "reference not found: $from"
+  else
+    # already checked out: that worktree IS the answer, wherever it sits. Only
+    # its setup is left to (re)run, which is idempotent.
+    dir=$(wt_path "$branch")
+    [ -z "$dir" ] || { start_worktree "$dir"; exit 0; }
+  fi
+  # check before creating anything. A directory here is not our worktree (two
+  # branch names can slugify to the same one): refusing is the only safe move.
   dir=$(new_dir "$branch")
   [ ! -e "$dir" ] || die "directory already exists: $dir"
-  if git show-ref --verify --quiet "refs/heads/$branch"; then
-    [ -z "$(wt_path "$branch")" ] || die "branch '$branch' is already checked out"
+  if [ -n "$new" ]; then
+    git worktree add --no-track -b "$branch" "$dir" "$from"
+  elif git show-ref --verify --quiet "refs/heads/$branch"; then
     git worktree add "$dir" "$branch"   # local branch wins: it may be ahead
   else
+    # not here yet: it may be a branch someone else pushed
+    git fetch origin
+    git show-ref --verify --quiet "refs/remotes/origin/$branch" \
+      || die "no branch '$branch' here or on origin (wt checkout -b makes a new one)"
     git worktree add --track -b "$branch" "$dir" "origin/$branch"
   fi
   start_worktree "$dir"
@@ -493,7 +473,7 @@ wt_remove_inside_command() {
 
   # src/remove_inside_command.sh
   # runs inside the worktree being removed, hence with ITS variables
-  check_hooks
+  check_hooks WT_TEARDOWN   # WT_SETUP is useless here: never block a cleanup
   # a failure aborts wt rm: the worktree stays, with its resources
   run_hook WT_TEARDOWN
 
@@ -535,13 +515,6 @@ parse_requirements() {
       action="clone"
       shift
       wt_clone_parse_requirements "$@"
-      shift $#
-      ;;
-
-    create)
-      action="create"
-      shift
-      wt_create_parse_requirements "$@"
       shift $#
       ;;
 
@@ -717,7 +690,7 @@ wt_clone_parse_requirements() {
 }
 
 # :command.parse_requirements
-wt_create_parse_requirements() {
+wt_checkout_parse_requirements() {
   local key
 
   # :command.fixed_flags_filter
@@ -726,7 +699,7 @@ wt_create_parse_requirements() {
     case "$key" in
       --help | -h)
         long_usage=yes
-        wt_create_usage
+        wt_checkout_usage
         exit
         ;;
 
@@ -738,12 +711,20 @@ wt_create_parse_requirements() {
   done
 
   # :command.command_filter
-  action="create"
+  action="checkout"
 
   # :command.parse_requirements_while
   while [[ $# -gt 0 ]]; do
     key="$1"
     case "$key" in
+      # :flag.case
+      --new-branch | -b)
+
+        # :flag.case_no_arg
+        args['--new-branch']=1
+        shift
+        ;;
+
       # :flag.case
       --from)
 
@@ -801,89 +782,7 @@ wt_create_parse_requirements() {
 
   # :command.required_args_filter
   if [[ -z ${args['branch']+x} ]]; then
-    printf "missing required argument: BRANCH\nusage: wt create BRANCH [OPTIONS]\n" >&2
-
-    exit 1
-  fi
-
-  # :command.default_assignments
-  [[ -n ${args['--from']:-} ]] || args['--from']="HEAD"
-
-}
-
-# :command.parse_requirements
-wt_checkout_parse_requirements() {
-  local key
-
-  # :command.fixed_flags_filter
-  while [[ $# -gt 0 ]]; do
-    key="$1"
-    case "$key" in
-      --help | -h)
-        long_usage=yes
-        wt_checkout_usage
-        exit
-        ;;
-
-      *)
-        break
-        ;;
-
-    esac
-  done
-
-  # :command.command_filter
-  action="checkout"
-
-  # :command.parse_requirements_while
-  while [[ $# -gt 0 ]]; do
-    key="$1"
-    case "$key" in
-
-      --)
-        shift
-        while [[ $# -gt 0 ]]; do
-          key="$1"
-          # :command.parse_requirements_case
-          # :command.parse_requirements_case_simple
-          # :argument.case
-          if [[ -z ${args['branch']+x} ]]; then
-            args['branch']=$1
-            shift
-          else
-            printf "invalid argument: %s\n" "$key" >&2
-            exit 1
-          fi
-
-        done
-        break
-        ;;
-
-      -?*)
-        printf "invalid option: %s\n" "$key" >&2
-        exit 1
-        ;;
-
-      *)
-        # :command.parse_requirements_case
-        # :command.parse_requirements_case_simple
-        # :argument.case
-        if [[ -z ${args['branch']+x} ]]; then
-          args['branch']=$1
-          shift
-        else
-          printf "invalid argument: %s\n" "$key" >&2
-          exit 1
-        fi
-
-        ;;
-
-    esac
-  done
-
-  # :command.required_args_filter
-  if [[ -z ${args['branch']+x} ]]; then
-    printf "missing required argument: BRANCH\nusage: wt checkout BRANCH\n" >&2
+    printf "missing required argument: BRANCH\nusage: wt checkout BRANCH [OPTIONS]\n" >&2
 
     exit 1
   fi
@@ -1177,7 +1076,6 @@ run() {
 
   case "$action" in
     "clone") wt_clone_command ;;
-    "create") wt_create_command ;;
     "checkout") wt_checkout_command ;;
     "setup") wt_setup_command ;;
     "rm") wt_rm_command ;;
