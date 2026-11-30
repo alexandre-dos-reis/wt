@@ -31,10 +31,9 @@ Reads no project configuration, so any copy of `bin/wt` can clone any
 repository — keep one at `~/.local/bin/wt` if you like.
 
 ### wt setup
-Run in a checkout: reserves its name, runs `WT_SETUP`, starts `WT_DAEMONS`,
-writes its Caddy routes and reloads Caddy. Prints the URLs. Run it in the main
-checkout first, in each worktree after a machine restart, and again after a
-failed setup.
+Run in a checkout: runs `WT_SETUP`, then `WT_UP`, then prints the URLs
+(`WT_URLS`). Run it in the main checkout first, in each worktree after a
+machine restart, and again after a failed setup.
 
 ### wt create <branch> [--from <ref>]
 Creates the branch (default from `HEAD`), its worktree in
@@ -46,8 +45,8 @@ Refuses a branch that already exists, locally or on `origin` as of the last
 tracked as upstream.
 
 ### wt rm <branch> [--force]
-Runs `WT_TEARDOWN` (which drops the database), stops the daemons, removes the
-route and the worktree. **Keeps the git branch.** Refuses to run with
+Runs `WT_DOWN`, then `WT_TEARDOWN` (which drops the database), removes the
+worktree, then `WT_PRUNE` (which frees the ports and drops the route). **Keeps the git branch.** Refuses to run with
 uncommitted changes, unless `--force`. To reopen the branch later:
 
     git worktree add ../<project>.worktrees/<dir> <branch>
@@ -60,10 +59,9 @@ uncommitted changes, unless `--force`. To reopen the branch later:
 Requirements: a recent mise (tested: 2026.11.14), `caddy`, git, curl. mise
 daemons are **experimental**.
 
-In the Caddyfile, and create that directory, writable by you and readable by
-Caddy:
-
-    import /etc/caddy/sites/*.caddy
+Nothing to add to the Caddyfile: `caddy:reload` rebuilds the whole config
+from the worktrees and pushes it on standard input, starting with an
+`import` of your Caddyfile so your machine's global options survive.
 
 Your user must be able to write to the admin socket, e.g.
 `admin "unix//run/caddy/admin.sock|0220"` with the right group — that grants
@@ -101,12 +99,11 @@ suit you, plus `NODE_EXTRA_CA_CERTS` with the absolute path of Caddy's
     [env]
     CADDYFILE = "/etc/caddy/Caddyfile"
     CADDY_ADMIN = "unix//run/caddy/admin.sock"
-    CADDY_SITES_DIR = "/etc/caddy/sites"           # writable by you
 
 - On macOS (Homebrew) the Caddyfile usually is `$(brew --prefix)/etc/Caddyfile`.
-- `wt` runs `caddy reload` from the Caddyfile, which **replaces the whole
-  active config**. Do not use this kit as is if you add routes through the JSON
-  API or start Caddy with `--resume`.
+- `caddy:reload` **replaces the whole active config** with your Caddyfile plus
+  this project's worktrees. Routes added through the JSON API, another project
+  driving Caddy the same way, or `--resume`: not compatible as is.
 - `{$VARIABLES}` in your Caddyfile must exist in your shell.
 - The domain suffix is yours, set by `domain` in `mise.toml`, and resolved on
   this machine only. Prefer a reserved TLD — `.test` (RFC 2606) or
@@ -124,21 +121,53 @@ your project (plus `dev/` for the demo), merging with what you have. Then
 
 Everything is configured in `mise.toml`; `bin/wt` holds only the logic. Adapt
 `project` and `namespace` (same value, no dot: they name the pitchfork
-namespace and the route file), `domain` (the URL suffix), the daemons,
+namespace), `domain` (the URL suffix), the daemons,
 `app:setup` and `app:teardown`. To add an application: its `_DOMAIN` / `_URL`, its daemon,
 its block in `caddy:routes`, and a `-u NAME_PORT` in every application's
 command.
 
-`bin/wt` writes no name of your project: the four hooks it calls are named by
-variables in `mise.toml`, which you can point at your own tasks. A missing one
-stops `wt`, which prints the `[env]` block to copy.
+`bin/wt` mentions neither your project nor mise: every project-specific action
+is a **shell command** read from an environment variable. Here they are mise
+tasks, but `make`, `npm run`, `docker compose` or a script of your own work the
+same. A missing one stops `wt`, which prints the `[env]` block to copy.
 
 | variable | value here | role |
 | --- | --- | --- |
-| `WT_SETUP` | `app:setup` | prepares this worktree: dependencies, migrations, resources outside the repo (here `db:create`) |
-| `WT_TEARDOWN` | `app:teardown` | destroys what `WT_SETUP` created (here `db:drop`); called by `wt rm` |
-| `WT_ROUTES` | `caddy:routes` | this worktree's Caddy blocks; `wt setup` extracts the URLs it prints from them |
-| `WT_DAEMONS` | `apps` | daemon group each worktree starts (without Postgres) |
+| `WT_SETUP` | `mise run app:setup` | prepares this worktree: dependencies, migrations, resources outside the repo (here `db:create`) |
+| `WT_UP` | `mise run app:up` | starts it: the daemons, then `caddy:reload` so its URLs answer |
+| `WT_DOWN` | `mise daemons stop` | stops them; a failure does not block `wt rm` |
+| `WT_TEARDOWN` | `mise run app:teardown` | destroys what `WT_SETUP` created (here `db:drop`); called by `wt rm` |
+
+Three optional variables:
+
+| variable | value here | role |
+| --- | --- | --- |
+| `WT_URLS` | `printf '%s\n' "$FRONT_URL" "$API_URL"` | prints this worktree's URLs, the last thing `wt setup` and `wt create` show |
+| `WT_EXEC` | `mise trust --quiet && mise exec --` | prefix that runs `bin/wt` with a *target* worktree's environment (`wt create`, `wt rm`). Empty: `wt` is run as is, which assumes the environment follows the directory (direnv, a shell hook) |
+| `WT_PRUNE` | `mise --yes daemons prune; mise run caddy:reload` | runs in the main checkout **after** the worktree is gone: frees its ports and drops its route |
+
+`bin/wt` writes nothing of its own — no config file, no state file, no lock. It
+reads no project variable either: `APP_PROJECT`, `APP_BRANCH`, `DATABASE_URL`
+and the rest exist for your applications and your hooks, not for `wt`.
+
+### Routes without a file
+
+`caddy:routes` prints one worktree's blocks; `caddy:reload` concatenates them
+**for every worktree of the repo** (`git worktree list` + `mise -C <dir> run
+caddy:routes`, so each one supplies its own domains and ports) and pipes the
+result to `caddy reload --config /dev/stdin`. Caddy's config is therefore
+always rebuilt from the environment, never from files `wt` would have to write,
+include, and clean up.
+
+Two consequences:
+
+- A worktree that is not set up yet prints no block (no port assigned) and is
+  simply absent from the config; it is skipped with a message, not fatal.
+- Removing a worktree needs no bookkeeping: the next reload (from `WT_PRUNE`)
+  no longer sees it.
+
+nginx, Traefik or an `ssh` tunnel replaces `caddy:routes` + `caddy:reload`
+alone; `bin/wt` is unaffected.
 
 A project with no database keeps `bin/wt` as is: drop `[daemons.postgres]`, the
 `db:*` tasks and the matching `depends`.
@@ -179,10 +208,14 @@ the branch (`feat/login` -> `feat_login`), and `postgres`, `template0` and
 - Ports are assigned among 511 slots: a rare collision is possible.
 - Domains and database follow the current branch: do not switch branches in a
   configured checkout, the old route and database would stay in place.
-- Beyond 63 characters a branch name is truncated: two branches sharing their
-  first 63 characters collide, and the second one refuses to start.
-- `wt rm` runs `mise daemons prune`, which also cleans up the state of other
-  projects whose directory was deleted.
+- Two branches whose slug collides (truncation past 63 characters, or a
+  difference `slugify` erases) share a domain and a database. `wt` no longer
+  reserves the name — there is no file left to reserve it with — so the guards
+  are elsewhere: `caddy:reload` refuses a config with two identical site
+  addresses, so the second `wt setup` fails loudly, and `db:drop` refuses to
+  drop a database another worktree still resolves to.
+- `wt rm` runs `WT_PRUNE` (`mise daemons prune`), which also cleans up the
+  state of other projects whose directory was deleted.
 - pitchfork has its own proxy, but its names are
   `<daemon>.<worktree>.<project>`; routing goes through Caddy instead, which
   already owns 443. Do not enable the pitchfork proxy for this project.

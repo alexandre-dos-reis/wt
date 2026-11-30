@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Worktree logic. All configuration lives in mise.toml, including the name of
-# this project's tasks and daemon group: WT_SETUP, WT_TEARDOWN, WT_ROUTES,
-# WT_DAEMONS.
+# Worktree logic. Tool-agnostic and stateless: it writes nothing of its own,
+# and every project-specific action is a shell command read from an environment
+# variable (WT_SETUP, WT_UP, WT_DOWN, WT_TEARDOWN, and the optional WT_URLS,
+# WT_EXEC, WT_PRUNE). See the README.
 set -euo pipefail
 
 usage() {
@@ -15,43 +16,38 @@ usage:
 EOF
 }
 die() { echo "error: $*" >&2; exit 1; }
-# bin/wt knows only these four names: the project says what they call.
+# bin/wt knows only these four hooks: the project says what they run.
 check_hooks() {
     local v missing=""
-    for v in WT_SETUP WT_TEARDOWN WT_ROUTES WT_DAEMONS; do
+    for v in WT_SETUP WT_UP WT_DOWN WT_TEARDOWN; do
         [ -n "${!v:-}" ] || missing="$missing $v"
     done
     [ -z "$missing" ] && return 0
     die "undefined variable(s):$missing
 
-In the [env] section of mise.toml, declare the task, or the daemon group, that
-each hook must call. The names are yours: point them at your own tasks
-(\`mise tasks ls\` lists them). Example:
+Each hook is a shell command, exported by whatever loads this project's
+environment (mise, direnv, a .env file...). Example, with mise:
 
   [env]
-  WT_SETUP = \"app:setup\"        # prepares this worktree: dependencies,
-                                # migrations, resources outside the repo
-  WT_TEARDOWN = \"app:teardown\"  # destroys what WT_SETUP created (wt rm)
-  WT_ROUTES = \"caddy:routes\"    # writes this worktree's Caddy blocks on
-                                # standard output, one per application
-  WT_DAEMONS = \"apps\"           # the [daemon_groups] group this worktree
-                                # starts (without the database server)"
+  WT_SETUP = \"mise run app:setup\"        # prepares this worktree: dependencies,
+                                         # migrations, resources outside the repo
+  WT_UP = \"mise run app:up\"              # starts it: processes, and the routes
+                                         # that make its URLs answer
+  WT_DOWN = \"mise run app:down\"          # stops them (wt rm)
+  WT_TEARDOWN = \"mise run app:teardown\"  # destroys what WT_SETUP created (wt rm)
+
+Optional: WT_URLS, which prints this worktree's URLs; WT_EXEC, a prefix that
+runs a command with a worktree's own environment (\"mise trust --quiet && mise
+exec --\"); WT_PRUNE, cleanup run in the main checkout after a removal."
 }
+# a hook is a shell command, not a program: it may use &&, pipes, variables
+run_hook() { sh -c "${!1}"; }
+# runs a command with the environment of the current directory's worktree
+exec_in() { sh -c "${WT_EXEC:-} \"\$@\"" sh "$@"; }
 wt_path() {  # directory of the worktree holding branch $1
     git worktree list --porcelain | awk -v b="branch refs/heads/$1" \
         '/^worktree /{p=substr($0,10)} $0==b{print p}'
 }
-route_file() { echo "$CADDY_SITES_DIR/$APP_PROJECT--$APP_BRANCH.caddy"; }
-reload() { caddy reload --config "$CADDYFILE" --adapter caddyfile --address "$CADDY_ADMIN"; }
-lock() {  # one reload at a time, even with several agents
-    local i=0
-    until mkdir "$CADDY_SITES_DIR/.lock" 2>/dev/null; do
-        i=$((i+1)); [ $i -lt 120 ] || die "stuck lock: $CADDY_SITES_DIR/.lock"; sleep 0.5
-    done
-    trap 'rmdir "$CADDY_SITES_DIR/.lock"' EXIT
-}
-unlock() { rmdir "$CADDY_SITES_DIR/.lock"; trap - EXIT; }
-owns() { grep -qxF "# $PWD" "$1" 2>/dev/null; }
 # main checkout: the first entry is not a worktree when the repo is bare
 main_dir() {
     git worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} /^HEAD /{print p; exit}'
@@ -59,35 +55,18 @@ main_dir() {
 new_dir() { echo "$(main_dir).worktrees/${1//\//-}"; }
 # sets a worktree up with ITS variables and ITS version of wt
 start() {
-    ( cd "$1" && mise trust --quiet && mise exec -- bin/wt setup )
+    ( cd "$1" && exec_in bin/wt setup )
     echo "directory: $1"
 }
 
 setup() {
-    local file routes
     check_hooks
-    # the name is reserved for the root, even when wt runs from a subdirectory
+    # the hooks run at the root, even when wt is called from a subdirectory
     cd "$(git rev-parse --show-toplevel)"
-    [ -n "$APP_BRANCH" ] || die "detached HEAD"
-    file=$(route_file)
-    # reserve the name BEFORE app:setup: feat/x and feat-x yield the same one
-    lock
-    if [ -f "$file" ]; then
-        owns "$file" || die "the name '$APP_BRANCH' is already taken ($file)"
-    else
-        echo "# $PWD" > "$file"
-    fi
-    unlock
-    mise run "$WT_SETUP"
-    # before the routes: fails if a port is taken
-    mise daemons start "$WT_DAEMONS"
-    routes=$(mise run "$WT_ROUTES")
-    lock
-    printf '# %s\n%s\n' "$PWD" "$routes" > "$file"
-    reload || { echo "# $PWD" > "$file"; die "caddy reload failed"; }
-    # addresses of the caddy:routes blocks: one per app, without naming them here
-    # shortcut: a single address per block; revisit if a block lists several
-    echo "$routes" | sed -n 's/^\([^ 	{][^ {]*\) *{$/https:\/\/\1/p'
+    git symbolic-ref --quiet HEAD >/dev/null || die "detached HEAD"
+    run_hook WT_SETUP
+    run_hook WT_UP
+    [ -z "${WT_URLS:-}" ] || run_hook WT_URLS
 }
 
 # bare repo in .bare + one directory per worktree; run it outside any repo
@@ -109,7 +88,7 @@ clone() {
     main=$dir/${branch//\//-}
     echo "main checkout: $main"
     # the cloned repo does not necessarily use this kit
-    [ -f "$main/bin/wt" ] && echo "next: cd $main && mise trust && mise exec -- wt setup"
+    [ -f "$main/bin/wt" ] && echo "next: cd $main, load its environment, then bin/wt setup"
     return 0
 }
 
@@ -139,20 +118,10 @@ create() {
 
 # runs inside the worktree being removed, hence with ITS variables
 remove_inside() {
-    local file
     check_hooks
-    file=$(route_file)
     # fails when nothing ever started: that must not block the removal
-    mise daemons stop || echo "no daemon stopped" >&2
-    # resources are destroyed only if this worktree reserved the name
-    if owns "$file"; then
-        mise run "$WT_TEARDOWN"
-        lock
-        rm -f "$file"
-        reload
-    else
-        echo "resources kept: this worktree did not reserve the name $APP_BRANCH" >&2
-    fi
+    run_hook WT_DOWN || echo "WT_DOWN failed, removal continues" >&2
+    run_hook WT_TEARDOWN
 }
 
 remove() {
@@ -164,10 +133,10 @@ remove() {
     # check BEFORE destroying anything
     [ "$force" = --force ] || [ -z "$(git -C "$dir" status --porcelain)" ] \
         || die "uncommitted changes in $dir (--force to lose them)"
-    ( cd "$dir" && mise exec -- bin/wt remove-inside )
+    ( cd "$dir" && exec_in bin/wt remove-inside )
     cd "$main"
     git worktree remove ${force:+"$force"} "$dir"
-    mise --yes daemons prune || echo "to do by hand: mise daemons prune" >&2
+    [ -z "${WT_PRUNE:-}" ] || run_hook WT_PRUNE || echo "to do by hand: $WT_PRUNE" >&2
 }
 
 cmd=${1:-help}
