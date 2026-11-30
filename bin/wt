@@ -5,6 +5,7 @@ set -euo pipefail
 usage() {
   cat <<'EOF'
 usage :
+  wt clone <url> [dossier]                      clone nu + checkout principal
   wt create <nouvelle-branche> [--from <ref>]   (défaut : HEAD)
   wt setup                                      démarrer le checkout courant
   wt rm <branche> [--force]                     supprime le worktree ET sa base
@@ -27,7 +28,10 @@ lock() {  # un reload à la fois, même avec plusieurs agents
 }
 unlock() { rmdir "$CADDY_SITES_DIR/.lock"; trap - EXIT; }
 owns() { grep -qxF "# $PWD" "$1" 2>/dev/null; }
-main_dir() { git worktree list --porcelain | sed -n '1s/^worktree //p'; }
+# premier checkout : la première entrée n'est pas un worktree si le dépôt est nu
+main_dir() {
+  git worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} /^HEAD /{print p; exit}'
+}
 new_dir() { echo "$(main_dir).worktrees/${1//\//-}"; }
 # configure un worktree avec SES variables et SA version de wt
 start() {
@@ -57,6 +61,28 @@ setup() {
   printf '# %s\n%s\n' "$PWD" "$routes" > "$file"
   reload || { echo "# $PWD" > "$file"; die "caddy reload a échoué"; }
   echo "$FRONT_URL"; echo "$API_URL"
+}
+
+# dépôt nu dans .bare + un dossier par worktree ; à lancer hors de tout dépôt
+clone() {
+  local url=${1:-} dir=${2:-} branch main
+  [ -n "$url" ] || die "usage : wt clone <url> [dossier]"
+  [ -n "$dir" ] || { dir=${url%.git}; dir=${dir%/}; dir=${dir##*/}; }
+  [ -n "$dir" ] || die "dossier introuvable dans l'url : $url"
+  [ ! -e "$dir" ] || [ -z "$(ls -A "$dir")" ] || die "le dossier n'est pas vide : $dir"
+  mkdir -p "$dir"
+  git clone --bare "$url" "$dir/.bare"
+  echo "gitdir: ./.bare" > "$dir/.git"
+  # sans ce refspec, un clone nu ne voit aucune branche distante
+  git -C "$dir" config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"
+  git -C "$dir" fetch --all
+  branch=$(git -C "$dir" symbolic-ref --short HEAD) || die "branche par défaut introuvable"
+  git -C "$dir" worktree add "${branch//\//-}" "$branch"   # chemin relatif à $dir
+  main=$dir/${branch//\//-}
+  echo "checkout principal : $main"
+  # le dépôt cloné n'utilise pas forcément ce kit
+  [ -f "$main/bin/wt" ] && echo "ensuite : cd $main && mise trust && mise exec -- wt setup"
+  return 0
 }
 
 create() {
@@ -118,7 +144,7 @@ remove() {
 cmd=${1:-help}
 [ $# -eq 0 ] || shift
 case $cmd in
-  create|setup) "$cmd" "$@" ;;
+  clone|create|setup) "$cmd" "$@" ;;
   rm) remove "$@" ;;
   ls) git worktree list ;;
   help|-h|--help) usage ;;

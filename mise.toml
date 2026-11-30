@@ -27,8 +27,9 @@ API_URL = "https://{{ env.API_DOMAIN }}"
 # Postgres : une base par branche (le serveur est [daemons.postgres])
 PGDATABASE = "{{ vars.db }}"
 DATABASE_URL = "postgresql://postgres@127.0.0.1:{{ env.PGPORT }}/{{ vars.db }}"   # PGPORT = port du daemon
-# le checkout principal, qui héberge le serveur
-MAIN_DIR = "{{ exec(command='git worktree list --porcelain') | split(pat='\n') | first | replace(from='worktree ', to='') }}"
+# le checkout principal, qui héberge le serveur (la 1re entrée est le dépôt nu
+# si le projet a été cloné avec `wt clone`)
+MAIN_DIR = '''{{ exec(command="git worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} /^HEAD /{print p; exit}'") | trim }}'''
 
 # la commande `wt` du projet
 _.path = ["{{ config_root }}/bin"]

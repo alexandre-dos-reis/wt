@@ -99,6 +99,25 @@ Pour ajouter une application : ses `_DOMAIN` / `_URL`, son daemon, son bloc dans
     wt ls
     wt rm feat/login                             # SUPPRIME la base ; garde la branche git
 
+### Clone nu (optionnel)
+Pour un nouveau clone, `wt clone` met le dépôt dans `.bare` et le checkout
+principal dans un sous-dossier, au lieu d'un clone classique :
+
+    path/vers/bin/wt clone <url du dépôt> [dossier]   # hors de tout dépôt
+    cd <dossier>/<branche par défaut>
+    mise trust && mise exec -- wt setup
+
+`wt clone` ne lit aucune configuration du projet : n'importe quelle copie de
+`bin/wt` peut cloner n'importe quel dépôt, qu'il utilise ce kit ou non. Vous
+pouvez donc en garder une copie hors projet (`~/.local/bin/wt`, par exemple)
+et n'utiliser que `wt clone` ; les autres commandes, elles, ont besoin de
+`mise.toml` et s'exécutent dans le projet.
+
+Le dossier doit être vide ou inexistant. Le refspec `remote.origin.fetch` est
+réglé pour que `git fetch` voie toutes les branches du serveur. Les worktrees
+créés ensuite par `wt create` vont, comme avec un clone classique, dans
+`<checkout principal>.worktrees/`.
+
 mise ajoute `bin/` au `PATH` du projet : `wt` est disponible si mise est activé
 dans votre shell (`mise activate`). Sinon : `mise exec -- wt ...`.
 
