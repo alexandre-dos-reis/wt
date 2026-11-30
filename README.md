@@ -199,52 +199,15 @@ Here the four variables are mise tasks:
 `APP_BRANCH`, `DATABASE_URL`, `FRONT_URL` and the rest are also in `mise.toml`,
 for the applications and the hooks — `wt` never reads them.
 
-### Routes without a file
-
-`caddy:routes` prints one worktree's blocks; `caddy:reload` concatenates them
-**for every worktree of the repo** (`git worktree list` + `mise -C <dir> run
-caddy:routes`, so each one supplies its own domains and ports) and pipes the
-result to `caddy reload --config /dev/stdin`. Caddy's config is therefore
-always rebuilt from the environment, never from files `wt` would have to write,
-include, and clean up.
-
-Two consequences:
-
-- Every worktree of the repo is in the config, running or not: mise derives
-  the ports from the namespace, so a worktree whose daemons are stopped keeps
-  its route and its port, and answers again as soon as they start — no reload
-  needed after a machine restart. A worktree created without `wt` therefore
-  gets a route that answers 502 until you run `wt setup` in it. A worktree
-  whose config cannot be read at all is skipped with a message, not fatal.
-- Removing a worktree needs no bookkeeping: the next reload (from `WT_PRUNE`)
-  no longer sees it.
-
-nginx, Traefik or an `ssh` tunnel replaces `caddy:routes` + `caddy:reload`
-alone; `wt` is unaffected.
-
-A project with no database keeps `wt` as is: drop `[daemons.postgres]`, the
-`db:*` tasks and the matching `depends`.
-
-## On the application side
-- Listen on 127.0.0.1, port `PORT`. No application receives another's port: to
-  reach them use `FRONT_URL` / `API_URL` (with Vite, expose them under a
-  `VITE_...` name). Vite proxy: `target: process.env.API_URL`,
-  `changeOrigin: true`.
-- Database: `$DATABASE_URL`. CORS: allow exactly `$FRONT_URL`.
-- Cookies: no `Domain=my-project.test`, or they are shared across branches.
-  With a registrable suffix the browser accepts it, so the mistake is silent.
-- Vite: `server.allowedHosts: ['.my-project.test']`. If HMR fails:
-  `server.hmr: { protocol: 'wss', clientPort: 443 }`.
-- `.env` and other git-ignored files are not copied into the worktrees.
-- Port separation applies to the daemons' environment. mise tasks and an
-  agent's shell always see every variable.
-
 ## Postgres
 One instance per project, declared in its `mise.toml` (`[daemons.postgres]`),
 started by the main checkout only, on a `port` you must make unique per
 project. Worktrees create their databases there; the database is named after
 the branch (`feat/login` -> `feat_login`), and `postgres`, `template0` and
 `template1` are refused.
+
+A project with no database keeps `wt` as is: drop `[daemons.postgres]`, the
+`db:*` tasks and the matching `depends`.
 
 - `mise daemons stop` in the main checkout also stops Postgres, hence every
   worktree's database. Start it again with `mise run db:start`.
