@@ -3,8 +3,9 @@ version: 0.1.0
 help: |-
   Worktree logic. Tool-agnostic and stateless: it writes nothing of its own,
   and every project-specific action is a shell command read from an environment
-  variable (WT_SETUP, WT_TEARDOWN, and the optional WT_EXEC, WT_PRUNE). It is a
-  single command on your PATH, driving any project that exports the hooks.
+  variable (WT_HOOK_SETUP, WT_HOOK_TEARDOWN, and the optional WT_EXEC and
+  WT_HOOK_PRUNE). It is a single command on your PATH, driving any project
+  that exports the hooks.
   See the README.
 
 commands:
@@ -63,5 +64,5 @@ commands:
     help: List the worktrees
 
   - name: remove-inside
-    help: Runs WT_TEARDOWN in the current worktree (used by wt rm)
+    help: Runs WT_HOOK_TEARDOWN in the current worktree (used by wt rm)
     private: true

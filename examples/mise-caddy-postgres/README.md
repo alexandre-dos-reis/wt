@@ -90,10 +90,10 @@ Here the four variables are mise tasks:
 
 | variable | value here |
 | --- | --- |
-| `WT_SETUP` | `mise run app:setup` — `db:create`, dependencies, `daemons start apps`, `caddy:reload`, then prints the URLs |
-| `WT_TEARDOWN` | `mise run app:teardown` — `daemons stop` (failure tolerated: nothing may ever have started), then `db:drop` |
+| `WT_HOOK_SETUP` | `mise run app:setup` — `db:create`, dependencies, `daemons start apps`, `caddy:reload`, then prints the URLs |
+| `WT_HOOK_TEARDOWN` | `mise run app:teardown` — `daemons stop` (failure tolerated: nothing may ever have started), then `db:drop` |
 | `WT_EXEC` | `mise trust --quiet && mise exec --` |
-| `WT_PRUNE` | `mise --yes daemons prune; mise run caddy:reload` |
+| `WT_HOOK_PRUNE` | `mise --yes daemons prune; mise run caddy:reload` |
 
 `APP_BRANCH`, `DATABASE_URL`, `FRONT_URL` and the rest are also in `mise.toml`,
 for the applications and the hooks — `wt` never reads them.
@@ -129,7 +129,7 @@ A project with no database keeps `wt` as is: drop `[daemons.postgres]`, the
   refuses a config with two identical site addresses, so the second `wt setup`
   fails loudly, and `db:drop` refuses to drop a database another worktree still
   resolves to.
-- `wt rm` runs `WT_PRUNE` (`mise daemons prune`), which also cleans up the
+- `wt rm` runs `WT_HOOK_PRUNE` (`mise daemons prune`), which also cleans up the
   state of other projects whose directory was deleted.
 - pitchfork has its own proxy, but its names are
   `<daemon>.<worktree>.<project>`; routing goes through Caddy instead, which
