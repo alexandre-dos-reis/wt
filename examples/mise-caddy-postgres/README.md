@@ -1,0 +1,136 @@
+# mise + Caddy + Postgres
+
+One complete answer to `wt`'s two hooks: mise daemons per worktree, Caddy
+serving `https://<branch>.<app>.<domain>`, one Postgres database per branch.
+
+    https://<branch>.<app>.my-project.test
+
+    browser -> dnsmasq (*.my-project.test = 127.0.0.1)
+            -> Caddy :443 (internal TLS) -> 127.0.0.1:<worktree port>
+    mise + pitchfork: each worktree's daemons
+    1 Postgres instance per project: 1 database per worktree
+
+These files belong at the root of your project, next to `wt`, not in this
+layout. Once there, `wt` is on the `PATH` inside the project (via mise);
+outside an activated shell, `mise exec -- wt ...`.
+
+## Install, once per machine
+
+Requirements: a recent mise (tested: 2026.11.14), `caddy`, git, curl. mise
+daemons are **experimental**.
+
+Nothing to add to the Caddyfile: `caddy:reload` rebuilds the whole config
+from the worktrees and pushes it on standard input, starting with an
+`import` of your Caddyfile so your machine's global options survive.
+
+Your user must be able to write to the admin socket, e.g.
+`admin "unix//run/caddy/admin.sock|0220"` with the right group — that grants
+full control over Caddy. Then:
+
+    caddy trust --address unix//run/caddy/admin.sock
+
+DNS, macOS:
+
+    brew install dnsmasq
+    printf 'address=/my-project.test/127.0.0.1\nlocal=/my-project.test/\n' >> "$(brew --prefix)/etc/dnsmasq.conf"
+    sudo brew services start dnsmasq
+    sudo mkdir -p /etc/resolver
+    echo 'nameserver 127.0.0.1' | sudo tee /etc/resolver/my-project.test
+
+DNS, Linux with systemd-resolved — in the dnsmasq config:
+
+    port=5354
+    listen-address=127.0.0.1
+    bind-interfaces
+    address=/my-project.test/127.0.0.1
+    local=/my-project.test/
+
+then in `/etc/systemd/resolved.conf.d/my-project.conf`, and restart dnsmasq
+then systemd-resolved:
+
+    [Resolve]
+    DNS=127.0.0.1:5354
+    Domains=~my-project.test
+
+In `~/.config/mise/config.toml`, only if the defaults in `mise.toml` do not
+suit you, plus `NODE_EXTRA_CA_CERTS` with the absolute path of Caddy's
+`root.crt` for Node (the demo needs it):
+
+    [env]
+    CADDYFILE = "/etc/caddy/Caddyfile"
+    CADDY_ADMIN = "unix//run/caddy/admin.sock"
+
+- On macOS (Homebrew) the Caddyfile usually is `$(brew --prefix)/etc/Caddyfile`.
+- `caddy:reload` **replaces the whole active config** with your Caddyfile plus
+  this project's worktrees. Routes added through the JSON API, another project
+  driving Caddy the same way, or `--resume`: not compatible as is.
+- `{$VARIABLES}` in your Caddyfile must exist in your shell.
+- The domain suffix is yours, set by `domain` in `mise.toml`, and resolved on
+  this machine only. Prefer a reserved TLD — `.test` (RFC 2606) or
+  `.localhost` (RFC 6761) — which nobody can ever register. With a real one
+  (`.dev`, `.app`) the browser's secure DNS (DoH) bypasses local resolution and
+  may reach someone else's server with your dev requests; `.dev` is also
+  HSTS-preloaded, so no `http://` ever reaches Caddy.
+- Type `https://` in the browser, or the address may be taken for a search.
+
+## Install, once per project
+
+Copy `wt` and the contents of `examples/mise-caddy-postgres/` (`mise.toml`,
+`AGENTS.md`, and `dev/` for the demo) to the root of your project, plus the
+`.gitignore` line, merging with what you have. Then **commit, and run `mise
+trust` and `wt setup` in the main checkout.**
+
+Everything is configured in `mise.toml`; `wt` holds only the logic. Adapt
+`project` and `namespace` (same value, no dot: they name the pitchfork
+namespace), `domain` (the URL suffix), the daemons, `app:setup` and
+`app:teardown`. To add an application: its `_DOMAIN` / `_URL`, its daemon, its
+block in `caddy:routes`, and a `-u NAME_PORT` in every application's command.
+
+Here the four variables are mise tasks:
+
+| variable | value here |
+| --- | --- |
+| `WT_SETUP` | `mise run app:setup` — `db:create`, dependencies, `daemons start apps`, `caddy:reload`, then prints the URLs |
+| `WT_TEARDOWN` | `mise run app:teardown` — `daemons stop` (failure tolerated: nothing may ever have started), then `db:drop` |
+| `WT_EXEC` | `mise trust --quiet && mise exec --` |
+| `WT_PRUNE` | `mise --yes daemons prune; mise run caddy:reload` |
+
+`APP_BRANCH`, `DATABASE_URL`, `FRONT_URL` and the rest are also in `mise.toml`,
+for the applications and the hooks — `wt` never reads them.
+
+## Postgres
+One instance per project, declared in its `mise.toml` (`[daemons.postgres]`),
+started by the main checkout only, on a `port` you must make unique per
+project. Worktrees create their databases there; the database is named after
+the branch (`feat/login` -> `feat_login`), and `postgres`, `template0` and
+`template1` are refused.
+
+A project with no database keeps `wt` as is: drop `[daemons.postgres]`, the
+`db:*` tasks and the matching `depends`.
+
+- `mise daemons stop` in the main checkout also stops Postgres, hence every
+  worktree's database. Start it again with `mise run db:start`.
+- `mise daemons start apps` alone does not start Postgres — `wt setup` does.
+  Never run `mise daemons start` without an argument in a worktree.
+- `database ... does not exist` while Postgres starts is expected.
+
+## Limits
+- The namespace is unique per machine: a second clone of the same project, or
+  an old directory still registered, conflicts (`pitchfork config list`).
+- Code, ports and databases are isolated. **This is not a sandbox**: the agents
+  share your account and the Postgres superuser.
+- Redis, queues, file storage outside the repo: to be isolated separately.
+- Ports are assigned among 511 slots: a rare collision is possible.
+- Domains and database follow the current branch: do not switch branches in a
+  configured checkout, the old route and database would stay in place.
+- Two branches whose slug collides (truncation past 63 characters, or a
+  difference `slugify` erases) share a domain and a database. `wt` holds no
+  state, so it reserves no name: the guards are in the tasks. `caddy:reload`
+  refuses a config with two identical site addresses, so the second `wt setup`
+  fails loudly, and `db:drop` refuses to drop a database another worktree still
+  resolves to.
+- `wt rm` runs `WT_PRUNE` (`mise daemons prune`), which also cleans up the
+  state of other projects whose directory was deleted.
+- pitchfork has its own proxy, but its names are
+  `<daemon>.<worktree>.<project>`; routing goes through Caddy instead, which
+  already owns 443. Do not enable the pitchfork proxy for this project.
