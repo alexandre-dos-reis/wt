@@ -19,7 +19,6 @@ db_full = "{{ vars.branch | replace(from='-', to='_') }}"
 db = "{% if vars.db_full | length > 63 %}{{ vars.db_full | truncate(length=54, end='') }}_{{ vars.db_full | hash(len=8) }}{% else %}{{ vars.db_full }}{% endif %}"
 
 [env]
-APP_PROJECT = "{{ vars.project }}"
 APP_BRANCH = "{{ vars.branch }}"
 
 # Domains: the only thing the applications know about each other
@@ -37,11 +36,8 @@ MAIN_DIR = '''{{ exec(command="git worktree list --porcelain | awk '/^worktree /
 
 # What bin/wt runs in this project: shell commands, so wt itself knows nothing
 # about mise. Another project could point these at make, npm or a script.
-WT_SETUP = "mise run app:setup"        # prepares this worktree
-WT_UP = "mise run app:up"              # starts it: daemons, then the routes
-WT_DOWN = "mise daemons stop"          # stops them (wt rm)
-WT_TEARDOWN = "mise run app:teardown"  # destroys what WT_SETUP created (wt rm)
-WT_URLS = 'printf "%s\n" "$FRONT_URL" "$API_URL"'   # printed by wt setup / wt create
+WT_SETUP = "mise run app:setup"        # makes this worktree answer
+WT_TEARDOWN = "mise run app:teardown"  # undoes it (wt rm)
 # runs a command with a worktree's own environment (wt create, wt rm)
 WT_EXEC = "mise trust --quiet && mise exec --"
 # in the main checkout, after a removal: frees the ports, then drops the route
@@ -127,10 +123,6 @@ done
 printf '%s' "$config" | caddy reload --config /dev/stdin --adapter caddyfile --address "$CADDY_ADMIN"
 '''
 
-# What WT_UP calls: the routes need the ports, so the daemons come first.
-[tasks."app:up"]
-run = "mise daemons start apps && mise run caddy:reload"
-
 [tasks."db:start"]
 description = "Start this project's Postgres instance"
 run = 'mise -C "$MAIN_DIR" daemons start postgres'
@@ -163,12 +155,22 @@ mise -C "$MAIN_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=
   -c "DROP DATABASE IF EXISTS \"$PGDATABASE\" WITH (FORCE)"
 '''
 
-# Prepare, then destroy, this worktree's resources living outside the repo
-# (here a Postgres database).
+# The two hooks bin/wt calls. Everything this worktree needs, in order: the
+# resources outside the repo, the dependencies, the processes, then the routes
+# (which need the ports the daemons just got). Ends with the URLs, which is all
+# `wt setup` and `wt create` print.
 [tasks."app:setup"]
 depends = ["db:create"]
-run = "echo 'add here: npm ci && npm run db:migrate'"
+run = '''
+echo 'add here: npm ci && npm run db:migrate'
+mise daemons start apps
+mise run caddy:reload
+printf '%s\n' "$FRONT_URL" "$API_URL"
+'''
 
 [tasks."app:teardown"]
-depends = ["db:drop"]
-run = "echo 'add here the teardown of your other resources'"
+run = '''
+mise daemons stop || true   # nothing ever started: must not block wt rm
+mise run db:drop
+echo 'add here the teardown of your other resources'
+'''

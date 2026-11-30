@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Worktree logic. Tool-agnostic and stateless: it writes nothing of its own,
 # and every project-specific action is a shell command read from an environment
-# variable (WT_SETUP, WT_UP, WT_DOWN, WT_TEARDOWN, and the optional WT_URLS,
-# WT_EXEC, WT_PRUNE). See the README.
+# variable (WT_SETUP, WT_TEARDOWN, and the optional WT_EXEC, WT_PRUNE).
+# See the README.
 set -euo pipefail
 
 usage() {
@@ -16,10 +16,10 @@ usage:
 EOF
 }
 die() { echo "error: $*" >&2; exit 1; }
-# bin/wt knows only these four hooks: the project says what they run.
+# bin/wt knows only these two hooks: the project says what they run.
 check_hooks() {
     local v missing=""
-    for v in WT_SETUP WT_UP WT_DOWN WT_TEARDOWN; do
+    for v in WT_SETUP WT_TEARDOWN; do
         [ -n "${!v:-}" ] || missing="$missing $v"
     done
     [ -z "$missing" ] && return 0
@@ -29,16 +29,15 @@ Each hook is a shell command, exported by whatever loads this project's
 environment (mise, direnv, a .env file...). Example, with mise:
 
   [env]
-  WT_SETUP = \"mise run app:setup\"        # prepares this worktree: dependencies,
-                                         # migrations, resources outside the repo
-  WT_UP = \"mise run app:up\"              # starts it: processes, and the routes
-                                         # that make its URLs answer
-  WT_DOWN = \"mise run app:down\"          # stops them (wt rm)
-  WT_TEARDOWN = \"mise run app:teardown\"  # destroys what WT_SETUP created (wt rm)
+  WT_SETUP = \"mise run app:setup\"        # everything this worktree needs to
+                                         # answer: dependencies, migrations,
+                                         # resources outside the repo,
+                                         # processes, routes. Prints its URLs.
+  WT_TEARDOWN = \"mise run app:teardown\"  # undoes all of it (wt rm)
 
-Optional: WT_URLS, which prints this worktree's URLs; WT_EXEC, a prefix that
-runs a command with a worktree's own environment (\"mise trust --quiet && mise
-exec --\"); WT_PRUNE, cleanup run in the main checkout after a removal."
+Optional: WT_EXEC, a prefix that runs a command with a worktree's own
+environment (\"mise trust --quiet && mise exec --\"); WT_PRUNE, cleanup run in
+the main checkout after a worktree is removed."
 }
 # a hook is a shell command, not a program: it may use &&, pipes, variables
 run_hook() { sh -c "${!1}"; }
@@ -65,8 +64,6 @@ setup() {
     cd "$(git rev-parse --show-toplevel)"
     git symbolic-ref --quiet HEAD >/dev/null || die "detached HEAD"
     run_hook WT_SETUP
-    run_hook WT_UP
-    [ -z "${WT_URLS:-}" ] || run_hook WT_URLS
 }
 
 # bare repo in .bare + one directory per worktree; run it outside any repo
@@ -119,8 +116,7 @@ create() {
 # runs inside the worktree being removed, hence with ITS variables
 remove_inside() {
     check_hooks
-    # fails when nothing ever started: that must not block the removal
-    run_hook WT_DOWN || echo "WT_DOWN failed, removal continues" >&2
+    # a failure aborts wt rm: the worktree stays, with its resources
     run_hook WT_TEARDOWN
 }
 

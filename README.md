@@ -31,9 +31,9 @@ Reads no project configuration, so any copy of `bin/wt` can clone any
 repository — keep one at `~/.local/bin/wt` if you like.
 
 ### wt setup
-Run in a checkout: runs `WT_SETUP`, then `WT_UP`, then prints the URLs
-(`WT_URLS`). Run it in the main checkout first, in each worktree after a
-machine restart, and again after a failed setup.
+Run in a checkout: runs `WT_SETUP`, which is what makes the worktree answer
+and prints its URLs. Run it in the main checkout first, in each worktree after
+a machine restart, and again after a failed setup.
 
 ### wt create <branch> [--from <ref>]
 Creates the branch (default from `HEAD`), its worktree in
@@ -45,8 +45,10 @@ Refuses a branch that already exists, locally or on `origin` as of the last
 tracked as upstream.
 
 ### wt rm <branch> [--force]
-Runs `WT_DOWN`, then `WT_TEARDOWN` (which drops the database), removes the
-worktree, then `WT_PRUNE` (which frees the ports and drops the route). **Keeps the git branch.** Refuses to run with
+Runs `WT_TEARDOWN` (which stops the processes and drops the database), removes
+the worktree, then `WT_PRUNE` (which frees the ports and drops the route). A
+failing `WT_TEARDOWN` aborts the removal: the worktree stays, with its
+resources. **Keeps the git branch.** Refuses to run with
 uncommitted changes, unless `--force`. To reopen the branch later:
 
     git worktree add ../<project>.worktrees/<dir> <branch>
@@ -133,22 +135,25 @@ same. A missing one stops `wt`, which prints the `[env]` block to copy.
 
 | variable | value here | role |
 | --- | --- | --- |
-| `WT_SETUP` | `mise run app:setup` | prepares this worktree: dependencies, migrations, resources outside the repo (here `db:create`) |
-| `WT_UP` | `mise run app:up` | starts it: the daemons, then `caddy:reload` so its URLs answer |
-| `WT_DOWN` | `mise daemons stop` | stops them; a failure does not block `wt rm` |
-| `WT_TEARDOWN` | `mise run app:teardown` | destroys what `WT_SETUP` created (here `db:drop`); called by `wt rm` |
+| `WT_SETUP` | `mise run app:setup` | everything that makes this worktree answer: dependencies, migrations, resources outside the repo (here `db:create`), processes, routes. Ends by printing its URLs, which is all `wt setup` and `wt create` show |
+| `WT_TEARDOWN` | `mise run app:teardown` | undoes all of it (here `daemons stop` then `db:drop`); called by `wt rm` |
 
-Three optional variables:
+Two optional variables:
 
 | variable | value here | role |
 | --- | --- | --- |
-| `WT_URLS` | `printf '%s\n' "$FRONT_URL" "$API_URL"` | prints this worktree's URLs, the last thing `wt setup` and `wt create` show |
 | `WT_EXEC` | `mise trust --quiet && mise exec --` | prefix that runs `bin/wt` with a *target* worktree's environment (`wt create`, `wt rm`). Empty: `wt` is run as is, which assumes the environment follows the directory (direnv, a shell hook) |
 | `WT_PRUNE` | `mise --yes daemons prune; mise run caddy:reload` | runs in the main checkout **after** the worktree is gone: frees its ports and drops its route |
 
-`bin/wt` writes nothing of its own — no config file, no state file, no lock. It
-reads no project variable either: `APP_PROJECT`, `APP_BRANCH`, `DATABASE_URL`
-and the rest exist for your applications and your hooks, not for `wt`.
+Two hooks, because `wt` has exactly two moments: a worktree starts existing, a
+worktree stops existing. It never ran "prepare" without "start", nor "stop"
+without "destroy", so splitting them only moved your `&&` into `wt`. Sequence,
+ordering and error tolerance are the project's business — here `app:teardown`
+keeps going when `daemons stop` fails, because nothing may ever have started.
+
+`bin/wt` writes nothing of its own either — no config file, no state file, no
+lock — and reads no project variable: `APP_BRANCH`, `DATABASE_URL` and the rest
+exist for your applications and your hooks, not for `wt`.
 
 ### Routes without a file
 
