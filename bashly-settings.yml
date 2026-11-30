@@ -1,4 +1,3 @@
 # Only what differs from bashly's defaults (bashly doc settings).
 target_dir: dist     # the built wt, committed: that is what you put on your PATH
 strict: true         # set -euo pipefail, as the hand-written wt had
-completions: full   # runtime completion engine + bash, fish and zsh adapters

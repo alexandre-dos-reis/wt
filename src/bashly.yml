@@ -70,7 +70,7 @@ commands:
     help: "Print the completion script for a shell (source it: see the README)"
     args:
       - name: shell
-        help: Shell to generate completions for
+        help: Shell to print completions for
         allowed: [bash, fish, zsh]
         default: bash
 
