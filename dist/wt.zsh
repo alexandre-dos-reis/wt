@@ -1,65 +1,34 @@
 #compdef wt
-# generated from src/bashly.yml by scripts/completions.ts -- do not edit
+function _wt_completion {
+  local compline=${words[@]:0:$CURRENT}
+  local IFS=$'\n'
+  local lines
 
-_wt_completions() {
-  local -a commands=('clone:bare repo + main checkout' 'create:New branch, its worktree, and its setup' 'checkout:Existing branch on origin' 'setup:Start the current checkout' 'rm:Removes the worktree AND its resources' 'ls:List the worktrees')
-  if ((CURRENT == 2)); then
-    _describe -t commands 'wt command' commands
-    return
+  lines="$(echo "${compline}''" | CARAPACE_COMPLINE="${compline}" CARAPACE_ZSH_HASH_DIRS="$(hash -d)" xargs carapace wt zsh 2>/dev/null)"
+  if [ $? -eq 1 ]; then
+    lines="$(echo "${compline}'" | CARAPACE_COMPLINE="${compline}" CARAPACE_ZSH_HASH_DIRS="$(hash -d)" xargs carapace wt zsh 2>/dev/null)"
+    if [ $? -eq 1 ]; then
+      lines="$(echo "${compline}\"" | CARAPACE_COMPLINE="${compline}" CARAPACE_ZSH_HASH_DIRS="$(hash -d)" xargs carapace wt zsh 2>/dev/null)"
+    fi
   fi
-  local current=$words[CURRENT] previous=$words[CURRENT-1]
-  case $words[2] in
-    clone)
-      if [[ $current == -* ]]; then
-        local -a flags=('--help:Show this help' '-h:Show this help')
-        _describe -t flags flag flags
-        return
-      fi
-      _directories
-      ;;
-    create)
-      if [[ $current == -* ]]; then
-        local -a flags=('--from:Reference to branch from' '--help:Show this help' '-h:Show this help')
-        _describe -t flags flag flags
-        return
-      fi
-      if [[ $previous == (--from) ]]; then
-        compadd -- ${(f)"$(git branch --format='%(refname:short)')"}
-        compadd -- ${(f)"$(git tag)"}
-        return
-      fi
-      ;;
-    checkout)
-      if [[ $current == -* ]]; then
-        local -a flags=('--help:Show this help' '-h:Show this help')
-        _describe -t flags flag flags
-        return
-      fi
-      compadd -- ${(f)"$(git branch -r --format='%(refname:lstrip=3)' | grep -v '^HEAD$')"}
-      ;;
-    setup)
-      if [[ $current == -* ]]; then
-        local -a flags=('--help:Show this help' '-h:Show this help')
-        _describe -t flags flag flags
-        return
-      fi
-      ;;
-    rm)
-      if [[ $current == -* ]]; then
-        local -a flags=('--force:Remove even with uncommitted changes' '--help:Show this help' '-h:Show this help')
-        _describe -t flags flag flags
-        return
-      fi
-      compadd -- ${(f)"$(git worktree list --porcelain | sed -n 's|^branch refs/heads/||p')"}
-      ;;
-    ls)
-      if [[ $current == -* ]]; then
-        local -a flags=('--help:Show this help' '-h:Show this help')
-        _describe -t flags flag flags
-        return
-      fi
-      ;;
-  esac
-}
 
-_wt_completions "$@"
+  local zstyle message noprefix data
+  IFS=$'\001' read -r -d '' zstyle message noprefix data <<<"${lines}"
+  # shellcheck disable=SC2154
+  zstyle ":completion:${curcontext}:*" list-colors "${zstyle}"
+  zstyle ":completion:${curcontext}:*" group-name ''
+  [ -z "$message" ] || _message -r "${message}"
+  [[ "${noprefix}" = "true" ]] && compstate[insert]=menu
+  
+  local block tag displays values displaysArr valuesArr
+  while IFS=$'\002' read -r -d $'\002' block; do
+    IFS=$'\003' read -r -d '' tag displays values <<<"${block}"
+    # shellcheck disable=SC2034
+    IFS=$'\n' read -r -d $'\004' -A displaysArr <<<"${displays}"$'\004'
+    IFS=$'\n' read -r -d $'\004' -A valuesArr <<<"${values}"$'\004'
+  
+    [[ ${#valuesArr[@]} -gt 1 ]] && _describe -t "${tag}" "${tag}" displaysArr valuesArr -Q -S ''
+  done <<<"${data}"
+}
+compquote '' 2>/dev/null && _wt_completion
+compdef _wt_completion wt

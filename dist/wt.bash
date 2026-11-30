@@ -1,55 +1,28 @@
-# generated from src/bashly.yml by scripts/completions.ts -- do not edit
-_wt_completions() {
-  local current=${COMP_WORDS[COMP_CWORD]} previous=${COMP_WORDS[COMP_CWORD-1]}
-  local command=${COMP_WORDS[1]:-}
-  if ((COMP_CWORD == 1)); then
-    mapfile -t COMPREPLY < <(compgen -W "clone create checkout setup rm ls" -- "$current")
-    return
+#!/bin/bash
+_wt_completion() {
+  export COMP_LINE
+  export COMP_POINT
+  export COMP_TYPE
+  export COMP_WORDBREAKS
+
+  local nospace data compline="${COMP_LINE:0:${COMP_POINT}}"
+
+  data=$(echo "${compline}''" | CARAPACE_COMPLINE="${compline}" xargs carapace wt bash 2>/dev/null)
+  if [ $? -eq 1 ]; then
+    data=$(echo "${compline}'" | CARAPACE_COMPLINE="${compline}" xargs carapace wt bash 2>/dev/null)
+    if [ $? -eq 1 ]; then
+    	data=$(echo "${compline}\"" | CARAPACE_COMPLINE="${compline}" xargs carapace wt bash 2>/dev/null)
+    fi
   fi
-  case $command in
-    clone)
-      if [[ $current == -* ]]; then
-        mapfile -t COMPREPLY < <(compgen -W "--help -h" -- "$current")
-        return
-      fi
-      mapfile -t COMPREPLY < <(compgen -d -- "$current")
-      ;;
-    create)
-      if [[ $current == -* ]]; then
-        mapfile -t COMPREPLY < <(compgen -W "--from --help -h" -- "$current")
-        return
-      fi
-      if [[ $previous == --from ]]; then
-        mapfile -t COMPREPLY < <(compgen -W "$(git branch --format='%(refname:short)') $(git tag)" -- "$current")
-        return
-      fi
-      ;;
-    checkout)
-      if [[ $current == -* ]]; then
-        mapfile -t COMPREPLY < <(compgen -W "--help -h" -- "$current")
-        return
-      fi
-      mapfile -t COMPREPLY < <(compgen -W "$(git branch -r --format='%(refname:lstrip=3)' | grep -v '^HEAD$')" -- "$current")
-      ;;
-    setup)
-      if [[ $current == -* ]]; then
-        mapfile -t COMPREPLY < <(compgen -W "--help -h" -- "$current")
-        return
-      fi
-      ;;
-    rm)
-      if [[ $current == -* ]]; then
-        mapfile -t COMPREPLY < <(compgen -W "--force --help -h" -- "$current")
-        return
-      fi
-      mapfile -t COMPREPLY < <(compgen -W "$(git worktree list --porcelain | sed -n 's|^branch refs/heads/||p')" -- "$current")
-      ;;
-    ls)
-      if [[ $current == -* ]]; then
-        mapfile -t COMPREPLY < <(compgen -W "--help -h" -- "$current")
-        return
-      fi
-      ;;
-  esac
+
+  IFS=$'\001' read -r -d '' nospace data <<<"${data}"
+  mapfile -t COMPREPLY < <(echo "${data}")
+  unset COMPREPLY[-1]
+
+  [ "${nospace}" = true ] && compopt -o nospace
+  local IFS=$'\n'
+  [[ "${COMPREPLY[*]}" == "" ]] && COMPREPLY=() # fix for mapfile creating a non-empty array from empty command output
 }
-complete -F _wt_completions wt
+
+complete -o noquote -F _wt_completion wt
+

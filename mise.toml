@@ -4,6 +4,7 @@
 # system ruby: mise's ruby has to compile on NixOS, and fails.
 [tools]
 bun = "1.4.5"        # runs scripts/completions.ts: Bun.YAML parses bashly.yml natively
+carapace = "1.8.5"   # emits the per-shell scripts from the generated spec
 
 [env]
 _.path = ["bin"]
@@ -16,4 +17,4 @@ run = "bundle install && bundle binstubs bashly --force"
 description = "generate dist/wt and its completion scripts from src/"
 run = ["bashly generate", "bun scripts/completions.ts"]
 sources = ["src/**/*", "bashly-settings.yml", "scripts/completions.ts"]
-outputs = ["dist/wt", "dist/wt.bash", "dist/wt.fish", "dist/wt.zsh"]
+outputs = ["dist/wt", "dist/wt.yaml", "dist/wt.bash", "dist/wt.fish", "dist/wt.zsh"]
