@@ -85,7 +85,22 @@ ligne du `.gitignore` (et `dev/` pour la démo). Fusionnez les fichiers existant
 
 **Toute la configuration est dans `mise.toml`** ; `bin/wt` ne contient
 que la logique. À adapter : `project` et `namespace` (même valeur), les domaines,
-les daemons, `caddy:routes` et `app:setup`.
+les daemons, `caddy:routes`, `app:setup` et `app:teardown`.
+
+`bin/wt` n'écrit aucun nom de votre projet : les quatre crochets qu'il appelle
+sont désignés par des variables de `mise.toml`, que vous pouvez pointer vers vos
+propres tâches.
+
+| variable | valeur ici | rôle |
+| --- | --- | --- |
+| `WT_SETUP` | `app:setup` | prépare ce worktree : dépendances, migrations, ressources hors dépôt (ici `db:create`) |
+| `WT_TEARDOWN` | `app:teardown` | détruit ce que `WT_SETUP` a créé (ici `db:drop`) ; appelé par `wt rm` |
+| `WT_ROUTES` | `caddy:routes` | les blocs Caddy du worktree ; `wt setup` en extrait les URLs à afficher |
+| `WT_DAEMONS` | `apps` | groupe de daemons que démarre chaque worktree (sans Postgres) |
+
+Une variable manquante arrête `wt` avec son nom. Un projet sans base de données
+garde donc `bin/wt` tel quel : il enlève `[daemons.postgres]`, les tâches `db:*`
+et les `depends` correspondants.
 
 Pour ajouter une application : ses `_DOMAIN` / `_URL`, son daemon, son bloc dans
 `caddy:routes`, et un `-u NOM_PORT` dans la commande de chaque application.
@@ -97,7 +112,7 @@ Pour ajouter une application : ses `_DOMAIN` / `_URL`, son daemon, son bloc dans
     wt create feat/login                         # nouvelle branche depuis HEAD
     wt create fix/bug --from origin/main         # depuis une branche, un tag ou un commit
     wt ls
-    wt rm feat/login                             # SUPPRIME la base ; garde la branche git
+    wt rm feat/login                             # lance app:teardown ; garde la branche git
 
 ### Clone nu (optionnel)
 Pour un nouveau clone, `wt clone` met le dépôt dans `.bare` et le checkout

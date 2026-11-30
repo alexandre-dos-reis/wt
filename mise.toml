@@ -31,6 +31,12 @@ DATABASE_URL = "postgresql://postgres@127.0.0.1:{{ env.PGPORT }}/{{ vars.db }}" 
 # si le projet a été cloné avec `wt clone`)
 MAIN_DIR = '''{{ exec(command="git worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} /^HEAD /{print p; exit}'") | trim }}'''
 
+# Ce que bin/wt appelle dans ce projet : il ne connaît aucun autre nom.
+WT_SETUP = "app:setup"        # prépare ce worktree
+WT_TEARDOWN = "app:teardown"  # détruit ce que WT_SETUP a créé (wt rm)
+WT_ROUTES = "caddy:routes"    # blocs Caddy du worktree
+WT_DAEMONS = "apps"           # groupe de daemons démarré par chaque worktree
+
 # la commande `wt` du projet
 _.path = ["{{ config_root }}/bin"]
 
@@ -93,6 +99,7 @@ run = 'mise -C "$MAIN_DIR" daemons start postgres'
 depends = ["db:start"]
 run = '''
 set -eu
+case $PGDATABASE in postgres|template0|template1) echo "base système : $PGDATABASE" >&2; exit 1;; esac
 sql() { mise -C "$MAIN_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=1 -Atc "$1"; }
 found=$(sql "SELECT 1 FROM pg_database WHERE datname = '$PGDATABASE'")
 [ "$found" = 1 ] || sql "CREATE DATABASE \"$PGDATABASE\""
@@ -107,7 +114,12 @@ mise -C "$MAIN_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=
   -c "DROP DATABASE IF EXISTS \"$PGDATABASE\" WITH (FORCE)"
 '''
 
-# Dépendances et migrations de VOTRE projet
+# Les deux crochets que bin/wt appelle : préparer, puis détruire, les ressources
+# hors dépôt de ce worktree (ici une base Postgres).
 [tasks."app:setup"]
 depends = ["db:create"]
 run = "echo 'ajoutez ici : npm ci && npm run db:migrate'"
+
+[tasks."app:teardown"]
+depends = ["db:drop"]
+run = "echo 'ajoutez ici la destruction de vos autres ressources'"

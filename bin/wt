@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Logique des worktrees. La configuration est dans mise.toml.
+# Logique des worktrees. La configuration est dans mise.toml, y compris le nom
+# des tâches et du groupe de daemons du projet : WT_SETUP, WT_TEARDOWN,
+# WT_ROUTES, WT_DAEMONS.
 set -euo pipefail
 
 usage() {
@@ -44,23 +46,25 @@ setup() {
   # la réservation du nom porte sur la racine, même si on lance wt d'un sous-dossier
   cd "$(git rev-parse --show-toplevel)"
   [ -n "$APP_BRANCH" ] || die "HEAD détaché"
-  case $PGDATABASE in postgres|template0|template1) die "nom de branche réservé par Postgres : $APP_BRANCH" ;; esac
   file=$(route_file)
-  # réserver le nom AVANT de toucher à la base : feat/x et feat-x donnent le même
+  # réserver le nom AVANT app:setup : feat/x et feat-x donnent le même
   lock
   if [ -f "$file" ]; then
-    owns "$file" || die "le nom '$APP_BRANCH' (domaine et base) est déjà pris ($file)"
+    owns "$file" || die "le nom '$APP_BRANCH' est déjà pris ($file)"
   else
     echo "# $PWD" > "$file"
   fi
   unlock
-  mise run app:setup
-  mise daemons start apps     # avant les routes : échoue si un port est occupé
-  routes=$(mise run caddy:routes)
+  mise run "${WT_SETUP:?à définir dans mise.toml}"
+  # avant les routes : échoue si un port est occupé
+  mise daemons start "${WT_DAEMONS:?à définir dans mise.toml}"
+  routes=$(mise run "${WT_ROUTES:?à définir dans mise.toml}")
   lock
   printf '# %s\n%s\n' "$PWD" "$routes" > "$file"
   reload || { echo "# $PWD" > "$file"; die "caddy reload a échoué"; }
-  echo "$FRONT_URL"; echo "$API_URL"
+  # adresses des blocs de caddy:routes : une par application, sans les nommer ici
+  # shortcut: une seule adresse par bloc ; à revoir si un bloc en liste plusieurs
+  echo "$routes" | sed -n 's/^\([^ 	{][^ {]*\) *{$/https:\/\/\1/p'
 }
 
 # dépôt nu dans .bare + un dossier par worktree ; à lancer hors de tout dépôt
@@ -115,14 +119,14 @@ remove_inside() {
   file=$(route_file)
   # échoue si rien n'a jamais démarré : cela ne doit pas bloquer la suppression
   mise daemons stop || echo "aucun daemon arrêté" >&2
-  # on ne supprime que la base dont ce worktree a réservé le nom
+  # on ne détruit les ressources que si ce worktree a réservé le nom
   if owns "$file"; then
-    mise run db:drop
+    mise run "${WT_TEARDOWN:?à définir dans mise.toml}"
     lock
     rm -f "$file"
     reload
   else
-    echo "base $PGDATABASE conservée : ce worktree n'a pas réservé ce nom" >&2
+    echo "ressources conservées : ce worktree n'a pas réservé le nom $APP_BRANCH" >&2
   fi
 }
 
