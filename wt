@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Worktree logic. Tool-agnostic and stateless: it writes nothing of its own,
 # and every project-specific action is a shell command read from an environment
-# variable (WT_SETUP, WT_TEARDOWN, and the optional WT_EXEC, WT_PRUNE). The script
-# lives at the root of the project it drives.
+# variable (WT_SETUP, WT_TEARDOWN, and the optional WT_EXEC, WT_PRUNE). It is a
+# single command on your PATH, driving any project that exports the hooks.
 # See the README.
 set -euo pipefail
 
@@ -54,9 +54,9 @@ main_dir() {
     git worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} /^HEAD /{print p; exit}'
 }
 new_dir() { echo "$(main_dir).worktrees/${1//\//-}"; }
-# sets a worktree up with ITS variables and ITS version of wt
+# sets a worktree up with ITS variables (wt comes from the PATH)
 start() {
-    ( cd "$1" && exec_in ./wt setup )
+    ( cd "$1" && exec_in wt setup )
     echo "directory: $1"
 }
 
@@ -86,8 +86,7 @@ clone() {
     git -C "$dir" worktree add "${branch//\//-}" "$branch"   # path relative to $dir
     main=$dir/${branch//\//-}
     echo "main checkout: $main"
-    # the cloned repo does not necessarily use this kit
-    [ -f "$main/wt" ] && echo "next: cd $main, load its environment, then ./wt setup"
+    echo "next: cd $main, load its environment, then wt setup"
     return 0
 }
 
@@ -108,7 +107,6 @@ create() {
         || die "branch '$branch' already exists on origin"
     git rev-parse --verify --quiet "$from^{commit}" >/dev/null || die "reference not found: $from"
     # check before creating anything
-    git cat-file -e "$from:wt" 2>/dev/null || die "'$from' does not contain wt"
     dir=$(new_dir "$branch")
     [ ! -e "$dir" ] || die "directory already exists: $dir"
     git worktree add --no-track -b "$branch" "$dir" "$from"
@@ -122,7 +120,6 @@ checkout() {
     git fetch origin
     git show-ref --verify --quiet "refs/remotes/origin/$branch" \
         || die "no branch '$branch' on origin (wt create makes a new one)"
-    git cat-file -e "origin/$branch:wt" 2>/dev/null || die "'$branch' does not contain wt"
     dir=$(new_dir "$branch")
     [ ! -e "$dir" ] || die "directory already exists: $dir"
     if git show-ref --verify --quiet "refs/heads/$branch"; then
@@ -150,7 +147,7 @@ remove() {
     # check BEFORE destroying anything
     [ "$force" = --force ] || [ -z "$(git -C "$dir" status --porcelain)" ] \
         || die "uncommitted changes in $dir (--force to lose them)"
-    ( cd "$dir" && exec_in ./wt remove-inside )
+    ( cd "$dir" && exec_in wt remove-inside )
     cd "$main"
     git worktree remove ${force:+"$force"} "$dir"
     [ -z "${WT_PRUNE:-}" ] || run_hook WT_PRUNE || echo "to do by hand: $WT_PRUNE" >&2

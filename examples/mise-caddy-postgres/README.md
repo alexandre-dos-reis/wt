@@ -10,7 +10,7 @@ serving `https://<branch>.<app>.<domain>`, one Postgres database per branch.
     mise + pitchfork: each worktree's daemons
     1 Postgres instance per project: 1 database per worktree
 
-These files belong at the root of your project, next to `wt`, not in this
+These files belong at the root of your project, not in this
 layout. Once there, `wt` is on the `PATH` inside the project (via mise);
 outside an activated shell, `mise exec -- wt ...`.
 
@@ -75,7 +75,7 @@ suit you, plus `NODE_EXTRA_CA_CERTS` with the absolute path of Caddy's
 
 ## Install, once per project
 
-Copy `wt` and the contents of `examples/mise-caddy-postgres/` (`mise.toml`,
+Copy the contents of `examples/mise-caddy-postgres/` (`mise.toml`,
 `AGENTS.md`, and `dev/` for the demo) to the root of your project, plus the
 `.gitignore` line, merging with what you have. Then **commit, and run `mise
 trust` and `wt setup` in the main checkout.**

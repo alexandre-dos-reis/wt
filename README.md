@@ -3,7 +3,7 @@
 One git worktree per branch, each set up and torn down by your own commands,
 so several agents work in parallel without colliding.
 
-`wt` is a single bash script, at the root of the project it drives. It does the
+`wt` is a single bash script, on your PATH. It does the
 git plumbing and nothing else: every project-specific action is a shell command
 read from an environment variable. No state, no config file, no runtime beyond
 git and bash.
@@ -21,9 +21,8 @@ git and bash.
 - `wt clone` replaces `git clone`: repository in `<dir>/.bare`, main checkout in
   `<dir>/<default branch>`, later worktrees in `<main checkout>.worktrees/`. It
   reads no variable, so any copy of the script can clone any repository.
-- `wt create` refuses a branch that already exists, locally or on `origin`, and
-  a `--from` ref that does not contain `wt`. Prints the directory to start your
-  agent in.
+- `wt create` refuses a branch that already exists, locally or on `origin`.
+  Prints the directory to start your agent in.
 - `wt checkout` is the other half: a branch that already exists on `origin`.
   Reuses the local branch if you already have one, otherwise creates it
   tracking `origin/<branch>`.
@@ -51,4 +50,4 @@ the worktree is gone, for what only makes sense then.
 
 What those commands do, and what they isolate, is yours to decide — that is
 where the real work lives. `examples/mise-caddy-postgres/` is one complete
-answer: copy its files next to `wt` at your project root, and read its README.
+answer: copy its files to your project root, and read its README.
