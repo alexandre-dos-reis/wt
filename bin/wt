@@ -15,6 +15,28 @@ usage :
 EOF
 }
 die() { echo "erreur : $*" >&2; exit 1; }
+# bin/wt ne connaît que ces quatre noms : le projet dit ce qu'ils appellent.
+check_hooks() {
+  local v missing=""
+  for v in WT_SETUP WT_TEARDOWN WT_ROUTES WT_DAEMONS; do
+    [ -n "${!v:-}" ] || missing="$missing $v"
+  done
+  [ -z "$missing" ] && return 0
+  die "variable(s) non définie(s) :$missing
+
+Déclarez dans la section [env] de mise.toml la tâche, ou le groupe de daemons,
+que chaque crochet doit appeler. Les noms sont libres : pointez-les vers vos
+tâches (\`mise tasks ls\` les liste). Exemple :
+
+  [env]
+  WT_SETUP = \"app:setup\"        # prépare ce worktree : dépendances,
+                                # migrations, ressources hors dépôt
+  WT_TEARDOWN = \"app:teardown\"  # détruit ce que WT_SETUP a créé (wt rm)
+  WT_ROUTES = \"caddy:routes\"    # écrit les blocs Caddy du worktree sur la
+                                # sortie standard, un par application
+  WT_DAEMONS = \"apps\"           # groupe de [daemon_groups] que ce worktree
+                                # démarre (sans le serveur de base de données)"
+}
 wt_path() {  # dossier du worktree qui a la branche $1
   git worktree list --porcelain | awk -v b="branch refs/heads/$1" \
     '/^worktree /{p=substr($0,10)} $0==b{print p}'
@@ -43,6 +65,7 @@ start() {
 
 setup() {
   local file routes
+  check_hooks
   # la réservation du nom porte sur la racine, même si on lance wt d'un sous-dossier
   cd "$(git rev-parse --show-toplevel)"
   [ -n "$APP_BRANCH" ] || die "HEAD détaché"
@@ -55,10 +78,10 @@ setup() {
     echo "# $PWD" > "$file"
   fi
   unlock
-  mise run "${WT_SETUP:?à définir dans mise.toml}"
+  mise run "$WT_SETUP"
   # avant les routes : échoue si un port est occupé
-  mise daemons start "${WT_DAEMONS:?à définir dans mise.toml}"
-  routes=$(mise run "${WT_ROUTES:?à définir dans mise.toml}")
+  mise daemons start "$WT_DAEMONS"
+  routes=$(mise run "$WT_ROUTES")
   lock
   printf '# %s\n%s\n' "$PWD" "$routes" > "$file"
   reload || { echo "# $PWD" > "$file"; die "caddy reload a échoué"; }
@@ -116,12 +139,13 @@ create() {
 # s'exécute dans le worktree à supprimer, donc avec SES variables
 remove_inside() {
   local file
+  check_hooks
   file=$(route_file)
   # échoue si rien n'a jamais démarré : cela ne doit pas bloquer la suppression
   mise daemons stop || echo "aucun daemon arrêté" >&2
   # on ne détruit les ressources que si ce worktree a réservé le nom
   if owns "$file"; then
-    mise run "${WT_TEARDOWN:?à définir dans mise.toml}"
+    mise run "$WT_TEARDOWN"
     lock
     rm -f "$file"
     reload

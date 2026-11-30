@@ -98,7 +98,8 @@ propres tâches.
 | `WT_ROUTES` | `caddy:routes` | les blocs Caddy du worktree ; `wt setup` en extrait les URLs à afficher |
 | `WT_DAEMONS` | `apps` | groupe de daemons que démarre chaque worktree (sans Postgres) |
 
-Une variable manquante arrête `wt` avec son nom. Un projet sans base de données
+Une variable manquante arrête `wt`, qui affiche les noms manquants et le bloc
+`[env]` à copier. Un projet sans base de données
 garde donc `bin/wt` tel quel : il enlève `[daemons.postgres]`, les tâches `db:*`
 et les `depends` correspondants.
 
