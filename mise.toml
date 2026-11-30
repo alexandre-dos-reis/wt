@@ -82,12 +82,11 @@ ready_cmd = 'curl -fsS "http://127.0.0.1:$FRONT_PORT/health" >/dev/null'
 depends = ["api"]
 
 # The only place, along with the daemons, that maps a domain to a port.
-# Printed on standard output: nothing is written to disk.
+# Printed on standard output: nothing is written to disk. mise derives the
+# ports from the namespace, so they are known even when nothing runs yet.
 [tasks."caddy:routes"]
 quiet = true
 run = '''
-# no port assigned yet = nothing to route, and caddy:reload stays valid
-[ -n "${FRONT_PORT:-}" ] && [ -n "${API_PORT:-}" ] || exit 0
 cat <<EOF
 $FRONT_DOMAIN {
 	tls internal

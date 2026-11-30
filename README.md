@@ -166,8 +166,12 @@ include, and clean up.
 
 Two consequences:
 
-- A worktree that is not set up yet prints no block (no port assigned) and is
-  simply absent from the config; it is skipped with a message, not fatal.
+- Every worktree of the repo is in the config, running or not: mise derives
+  the ports from the namespace, so a worktree whose daemons are stopped keeps
+  its route and its port, and answers again as soon as they start — no reload
+  needed after a machine restart. A worktree created without `wt` therefore
+  gets a route that answers 502 until you run `wt setup` in it. A worktree
+  whose config cannot be read at all is skipped with a message, not fatal.
 - Removing a worktree needs no bookkeeping: the next reload (from `WT_PRUNE`)
   no longer sees it.
 
