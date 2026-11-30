@@ -19,32 +19,28 @@ commands:
         completions:
           options: [directories]
 
-  - name: create
-    help: New branch, its worktree, and its setup
+  - name: checkout
+    help: Branch and worktree, then its setup
     args:
       - name: branch
-        help: Branch to create
+        help: Branch to check out, or to create with -b
         required: true
+        completions:
+          dynamic:
+            - git branch --format='%(refname:short)'
+            # -r lists origin/HEAD too, which is not a branch
+            - "git branch -r --format='%(refname:lstrip=3)' | grep -v '^HEAD$'"
     flags:
+      - short: -b
+        long: --new-branch
+        help: Create the branch instead of checking it out
       - long: --from
         arg: ref
-        help: Reference to branch from
-        default: HEAD
+        help: "Reference to branch from, with -b (default: HEAD)"
         completions:
           dynamic:
             - git branch --format='%(refname:short)'
             - git tag
-
-  - name: checkout
-    help: Existing branch on origin
-    args:
-      - name: branch
-        help: Branch to check out
-        required: true
-        completions:
-          dynamic:
-            # -r lists origin/HEAD too, which is not a branch
-            - "git branch -r --format='%(refname:lstrip=3)' | grep -v '^HEAD$'"
 
   - name: setup
     help: Start the current checkout

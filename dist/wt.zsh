@@ -7,19 +7,19 @@ _wt_cmd_0 () {
 }
 
 _wt_cmd_1 () {
-    git branch --format='%(refname:short)'; git tag
+    git branch --format='%(refname:short)'; git branch -r --format='%(refname:lstrip=3)' | grep -v '^HEAD$'
 }
 
 _wt_cmd_2 () {
-    _path_files -/
+    git branch --format='%(refname:short)'; git tag
 }
 
 _wt_cmd_3 () {
-    git branch -r --format='%(refname:lstrip=3)' | grep -v '^HEAD$'
+    git worktree list --porcelain | sed -n 's|^branch refs/heads/||p'
 }
 
 _wt_cmd_4 () {
-    git worktree list --porcelain | sed -n 's|^branch refs/heads/||p'
+    _path_files -/
 }
 
 compadd_hook () {
@@ -45,50 +45,49 @@ compadd_hook () {
 }
 
 _wt () {
-    declare -a literals=("checkout" "--force" "create" "--help" "--from" "setup" "clone" "rm" "ls" "-h")
+    declare -a literals=("--new-branch" "checkout" "--force" "--help" "--from" "setup" "clone" "rm" "ls" "-h" "-b")
     declare -A descriptions=()
-    descriptions[0]="Existing branch on origin"
-    descriptions[1]="Remove even with uncommitted changes"
-    descriptions[2]="New branch, its worktree, and its setup"
+    descriptions[0]="Create the branch instead of checking it out"
+    descriptions[1]="Branch and worktree, then its setup"
+    descriptions[2]="Remove even with uncommitted changes"
     descriptions[3]="Show this help"
-    descriptions[4]="Reference to branch from"
+    descriptions[4]="Reference to branch from, with -b (default: HEAD)"
     descriptions[5]="Start the current checkout"
     descriptions[6]="bare repo + main checkout"
     descriptions[7]="Removes the worktree AND its resources"
     descriptions[8]="List the worktrees"
-    declare -A descr_id_from_literal_id=([1]=0 [2]=1 [3]=2 [4]=3 [5]=4 [6]=5 [7]=6 [8]=7 [9]=8 [10]=3)
+    declare -A descr_id_from_literal_id=([1]=0 [2]=1 [3]=2 [4]=3 [5]=4 [6]=5 [7]=6 [8]=7 [9]=8 [10]=3 [11]=0)
     declare -A literal_transitions=()
-    literal_transitions[1]="([1]=4 [3]=3 [6]=5 [7]=2 [8]=6 [9]=5)"
-    literal_transitions[2]="([4]=7 [10]=8)"
-    literal_transitions[3]="([4]=12 [5]=14 [10]=13)"
-    literal_transitions[4]="([4]=16 [10]=17)"
-    literal_transitions[5]="([4]=10 [10]=11)"
-    literal_transitions[6]="([2]=20 [4]=18 [10]=19)"
-    literal_transitions[7]="([10]=8)"
-    literal_transitions[10]="([10]=11)"
-    literal_transitions[12]="([10]=13)"
-    literal_transitions[15]="([4]=12 [10]=13)"
-    literal_transitions[16]="([10]=17)"
-    literal_transitions[18]="([10]=19)"
-    literal_transitions[20]="([4]=18 [10]=19)"
+    literal_transitions[1]="([2]=3 [6]=4 [7]=2 [8]=5 [9]=4)"
+    literal_transitions[2]="([4]=8 [10]=9)"
+    literal_transitions[3]="([1]=13 [4]=11 [5]=15 [10]=12 [11]=14)"
+    literal_transitions[4]="([4]=6 [10]=7)"
+    literal_transitions[5]="([3]=19 [4]=17 [10]=18)"
+    literal_transitions[6]="([10]=7)"
+    literal_transitions[8]="([10]=9)"
+    literal_transitions[11]="([10]=12)"
+    literal_transitions[13]="([4]=11 [5]=15 [10]=12 [11]=14)"
+    literal_transitions[14]="([4]=11 [5]=15 [10]=12)"
+    literal_transitions[16]="([4]=11 [10]=12)"
+    literal_transitions[17]="([10]=18)"
+    literal_transitions[19]="([4]=17 [10]=18)"
     declare -A command_transitions=()
-    command_transitions[2]="([0]=9)"
-    command_transitions[3]="([0]=11)"
-    command_transitions[4]="([3]=11)"
-    command_transitions[6]="([4]=11)"
-    command_transitions[7]="([0]=9)"
-    command_transitions[8]="([0]=9)"
-    command_transitions[12]="([0]=11)"
-    command_transitions[13]="([0]=11)"
-    command_transitions[14]="([1]=15)"
-    command_transitions[15]="([0]=11)"
-    command_transitions[16]="([3]=11)"
-    command_transitions[17]="([3]=11)"
-    command_transitions[18]="([4]=11)"
-    command_transitions[19]="([4]=11)"
-    command_transitions[20]="([4]=11)"
+    command_transitions[2]="([0]=10)"
+    command_transitions[3]="([1]=7)"
+    command_transitions[5]="([3]=7)"
+    command_transitions[8]="([0]=10)"
+    command_transitions[9]="([0]=10)"
+    command_transitions[11]="([1]=7)"
+    command_transitions[12]="([1]=7)"
+    command_transitions[13]="([1]=7)"
+    command_transitions[14]="([1]=7)"
+    command_transitions[15]="([2]=16)"
+    command_transitions[16]="([1]=7)"
+    command_transitions[17]="([3]=7)"
+    command_transitions[18]="([3]=7)"
+    command_transitions[19]="([3]=7)"
     declare -A compadd_transitions=()
-    compadd_transitions[9]="([2]=11)"
+    compadd_transitions[10]="([4]=7)"
 
     declare state=1
     declare word_index=2
@@ -196,9 +195,9 @@ _wt () {
         return 1
     done
 
-    declare -A literal_transitions_level_0=([1]="1 3 6 7 8 9" [2]="4 10" [3]="4 5 10" [4]="4 10" [5]="4 10" [6]="2 4 10" [7]="10" [10]="10" [12]="10" [15]="4 10" [16]="10" [18]="10" [20]="4 10")
-    declare -A commands_level_0=([2]="0" [3]="0" [4]="3" [6]="4" [7]="0" [8]="0" [12]="0" [13]="0" [14]="1" [15]="0" [16]="3" [17]="3" [18]="4" [19]="4" [20]="4")
-    declare -A compadd_commands_level_0=([9]="2")
+    declare -A literal_transitions_level_0=([1]="2 6 7 8 9" [2]="4 10" [3]="1 4 5 10 11" [4]="4 10" [5]="3 4 10" [6]="10" [8]="10" [11]="10" [13]="4 5 10 11" [14]="4 5 10" [16]="4 10" [17]="10" [19]="4 10")
+    declare -A commands_level_0=([2]="0" [3]="1" [5]="3" [8]="0" [9]="0" [11]="1" [12]="1" [13]="1" [14]="1" [15]="2" [16]="1" [17]="3" [18]="3" [19]="3")
+    declare -A compadd_commands_level_0=([10]="4")
     declare max_fallback_level=0
 
     for (( fallback_level=0; fallback_level <= max_fallback_level; fallback_level++ )); do
