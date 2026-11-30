@@ -37,7 +37,6 @@ wt_usage() {
   printf "  %s   Start the current checkout\n" "setup        "
   printf "  %s   Removes the worktree AND its resources\n" "rm           "
   printf "  %s   List the worktrees\n" "ls           "
-  printf "  %s   Print the completion script for a shell (source it: see the README)\n" "completions  "
   echo
 
   # :command.long_usage
@@ -233,38 +232,6 @@ wt_ls_usage() {
     # :command.usage_fixed_flags
     printf "  %s\n" "--help, -h"
     printf "    Show this help\n"
-    echo
-
-  fi
-}
-
-# :command.usage
-wt_completions_usage() {
-  printf "wt completions - Print the completion script for a shell (source it: see the README)\n\n"
-
-  printf "%s\n" "Usage:"
-  printf "  wt completions [SHELL]\n"
-  printf "  wt completions --help | -h\n"
-  echo
-
-  # :command.long_usage
-  if [[ -n "$long_usage" ]]; then
-    # :command.usage_options
-    printf "%s\n" "Options:"
-
-    # :command.usage_fixed_flags
-    printf "  %s\n" "--help, -h"
-    printf "    Show this help\n"
-    echo
-
-    # :command.usage_args
-    printf "%s\n" "Arguments:"
-
-    # :argument.usage
-    printf "  %s\n" "SHELL"
-    printf "    Shell to print completions for\n"
-    printf "    %s\n" "Allowed: bash, fish, zsh"
-    printf "    %s\n" "Default: bash"
     echo
 
   fi
@@ -522,19 +489,6 @@ wt_ls_command() {
 }
 
 # :command.function
-wt_completions_command() {
-
-  # src/completions_command.sh
-  # generated next to this script, by scripts/completions.ts
-  # shortcut: readlink -f is GNU coreutils, upgrade when wt has to run on macOS
-  local file
-  file="$(dirname "$(readlink -f "$0")")/$(basename "$0").${args[shell]}"
-  [ -f "$file" ] || die "not found: $file (mise run build generates it)"
-  cat "$file"
-
-}
-
-# :command.function
 wt_remove_inside_command() {
 
   # src/remove_inside_command.sh
@@ -616,13 +570,6 @@ parse_requirements() {
       action="ls"
       shift
       wt_ls_parse_requirements "$@"
-      shift $#
-      ;;
-
-    completions)
-      action="completions"
-      shift
-      wt_completions_parse_requirements "$@"
       shift $#
       ;;
 
@@ -1101,78 +1048,6 @@ wt_ls_parse_requirements() {
 }
 
 # :command.parse_requirements
-wt_completions_parse_requirements() {
-  local key
-
-  # :command.fixed_flags_filter
-  while [[ $# -gt 0 ]]; do
-    key="$1"
-    case "$key" in
-      --help | -h)
-        long_usage=yes
-        wt_completions_usage
-        exit
-        ;;
-
-      *)
-        break
-        ;;
-
-    esac
-  done
-
-  # :command.command_filter
-  action="completions"
-
-  # :command.parse_requirements_while
-  local options_ended=false
-  local parse_key
-
-  while [[ $# -gt 0 ]]; do
-    key="$1"
-    parse_key="$key"
-    [[ $options_ended == true ]] && parse_key=
-    case "$parse_key" in
-
-      --)
-        shift
-        options_ended=true
-        ;;
-
-      -?*)
-        printf "invalid option: %s\n" "$key" >&2
-        exit 1
-        ;;
-
-      *)
-        # :command.parse_requirements_case
-        # :command.parse_requirements_case_simple
-        # :argument.case
-        if [[ -z ${args['shell']+x} ]]; then
-          args['shell']=$1
-          shift
-        else
-          printf "invalid argument: %s\n" "$key" >&2
-          exit 1
-        fi
-
-        ;;
-
-    esac
-  done
-
-  # :command.default_assignments
-  [[ -n ${args['shell']:-} ]] || args['shell']="bash"
-
-  # :command.whitelist_filter
-  if [[ -n ${args['shell']:-} ]] && [[ ! ${args['shell']:-} =~ ^(bash|fish|zsh)$ ]]; then
-    printf "%s\n" "shell must be one of: bash, fish, zsh" >&2
-    exit 1
-  fi
-
-}
-
-# :command.parse_requirements
 wt_remove_inside_parse_requirements() {
   local key
 
@@ -1255,7 +1130,6 @@ run() {
     "setup") wt_setup_command ;;
     "rm") wt_rm_command ;;
     "ls") wt_ls_command ;;
-    "completions") wt_completions_command ;;
     "remove-inside") wt_remove_inside_command ;;
   esac
 }

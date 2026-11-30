@@ -17,50 +17,41 @@ git and bash.
     wt checkout <branch>                fetch an existing origin branch, then setup
     wt ls
     wt rm <branch> [--force]            runs WT_TEARDOWN, removes the worktree
-    wt completions bash|fish|zsh        completion script for your shell
     wt --help
 
 ## Completions
 
-`wt completions <shell>` prints a completion script for bash, fish or zsh.
-Both the script and the spec behind it are generated from the same
-`src/bashly.yml` as `wt` itself (`mise run build`), so the help text of every
-command and flag shows up in the candidates.
-
-They are [carapace](https://carapace.sh) completions, which means the consumer
-needs carapace installed, and needs **two** files: the spec, which holds the
-commands, and the script, which routes your shell to carapace.
-
-```bash
-cp dist/wt.yaml ~/.config/carapace/specs/wt.yaml
-```
+`dist/wt.bash`, `dist/wt.fish` and `dist/wt.zsh` are generated from the same
+`src/bashly.yml` as the script (`mise run build`), with the help text of every
+command and flag. They need nothing installed beyond your shell: drop in the
+one for yours.
 
 ```fish
-wt completions fish > ~/.config/fish/completions/wt.fish
+# fish: autoloaded by filename
+cp dist/wt.fish ~/.config/fish/completions/wt.fish
 ```
 
 ```bash
+# bash: needs the bash-completion package, which loads by command name
 mkdir -p ~/.local/share/bash-completion/completions
-wt completions bash > ~/.local/share/bash-completion/completions/wt
+cp dist/wt.bash ~/.local/share/bash-completion/completions/wt
 ```
 
 ```zsh
+# zsh: the file must be named _wt, in a directory on $fpath before compinit
 mkdir -p ~/.zsh/completions
-wt completions zsh > ~/.zsh/completions/_wt
+cp dist/wt.zsh ~/.zsh/completions/_wt
 # then, in ~/.zshrc above compinit:  fpath=(~/.zsh/completions $fpath)
 ```
 
-Install the spec first: carapace ships a completer for an unrelated tool also
-called `wt`, and uses it until your spec shadows it. The script is the same one
-`carapace wt <shell>` prints, so `carapace wt fish | source` in your startup
-file works just as well.
-
-`wt completions` simply prints `wt.<shell>`, the file next to `wt` itself, so
-keep the contents of `dist/` together when you install it.
+Nothing happens in zsh? `rm -f ~/.zcompdump*` and restart the shell. If you
+package wt, do the same drop in the build: `installShellCompletion --cmd wt
+--fish dist/wt.fish` on Nix.
 
 Branch and ref candidates are read from git when you press Tab:
 `wt checkout <Tab>` lists origin's branches, `wt rm <Tab>` only branches that
-have a worktree, `wt create --from <Tab>` branches and tags.
+have a worktree, `wt create --from <Tab>` branches and tags. bash shows the
+candidates without descriptions: it has no way to display them.
 
 - `wt clone` replaces `git clone`: repository in `<dir>/.bare`, main checkout in
   `<dir>/<default branch>`, later worktrees as its siblings. It

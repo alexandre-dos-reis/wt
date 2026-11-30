@@ -66,14 +66,6 @@ commands:
   - name: ls
     help: List the worktrees
 
-  - name: completions
-    help: "Print the completion script for a shell (source it: see the README)"
-    args:
-      - name: shell
-        help: Shell to print completions for
-        allowed: [bash, fish, zsh]
-        default: bash
-
   - name: remove-inside
     help: Runs WT_TEARDOWN in the current worktree (used by wt rm)
     private: true

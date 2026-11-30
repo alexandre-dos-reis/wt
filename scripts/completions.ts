@@ -1,108 +1,173 @@
 #!/usr/bin/env bun
-// src/bashly.yml -> a carapace spec (dist/wt.yaml) -> carapace emits the
-// completion script of each shell (dist/wt.<shell>), which `wt completions`
-// prints. bashly's own completions carry no help text; carapace's spec has a
-// description per command and flag. Candidates stay declared in bashly.yml, so
-// there is still one source of truth.
+// src/bashly.yml -> dist/wt.{bash,fish,zsh}: native completion scripts, with
+// the command and flag help that bashly's own completions cannot carry, and
+// nothing for the consumer to install but the file for their shell.
 //
-// Note: the scripts carapace emits call carapace at completion time, so it has
-// to be installed on the consumer's machine too.
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
+// shortcut: candidates are per command, not per argument position, which is
+// enough for wt (no command has two different dynamic arguments). Positional
+// tracking only becomes worth it if one does.
 const source = "src/bashly.yml";
-const shells = ["bash", "fish", "zsh"];
 
 type Node = Record<string, any>;
+type Candidates = { commands: string[]; values: string[]; directories: boolean; files: boolean };
 
-// a bashly `completions:` block -> carapace candidates
-function candidates(node: Node): string[] {
+const empty = (c: Candidates) => !c.commands.length && !c.values.length && !c.directories && !c.files;
+
+function candidates(node: Node): Candidates {
   const block = node.completions ?? {};
-  const values: string[] = [...(node.allowed ?? []), ...(block.static ?? [])];
-  // carapace runs these through sh, one candidate per line, like bashly did
-  values.push(...(block.dynamic ?? []).map((command: string) => `$(${command})`));
-  for (const option of block.options ?? []) {
-    if (option === "files") values.push("$files");
-    if (option === "directories") values.push("$directories");
-    // no-space: carapace decides spacing itself
-  }
-  return values;
-}
-
-function flagKey(flag: Node): string {
-  const names = flag.short ? `${flag.short}, ${flag.long}` : flag.long;
-  return flag.arg ? `${names}=` : names;
-}
-
-function command(bashly: Node, root = false): Node {
-  // carapace shows the description on one line: its first sentence
-  const help: string = bashly.help ?? "";
-  const spec: Node = {
-    name: bashly.name,
-    description: help.match(/^.*?\.(?=\s|$)/)?.[0] ?? help.split("\n")[0],
+  const options = block.options ?? [];
+  return {
+    commands: block.dynamic ?? [],
+    values: [...(node.allowed ?? []), ...(block.static ?? [])],
+    directories: options.includes("directories"),
+    files: options.includes("files"),
   };
-  if (bashly.alias) spec.aliases = [bashly.alias].flat();
-
-  // bashly gives every command -h, carapace inherits it from the root
-  if (root) {
-    spec.flags = { "-v, --version": "Show version number" };
-    spec.persistentflags = { "-h, --help": "Show this help" };
-  }
-
-  const flags: Node = {};
-  const flagCompletion: Node = {};
-  for (const flag of (bashly.flags ?? []).filter((f: Node) => !f.private)) {
-    flags[flagKey(flag)] = flag.help;
-    const values = candidates(flag);
-    if (values.length) flagCompletion[flag.long.replace(/^--/, "")] = values;
-  }
-  if (Object.keys(flags).length) spec.flags = { ...spec.flags, ...flags };
-
-  const positional = (bashly.args ?? []).map(candidates);
-  while (positional.length && !positional.at(-1)!.length) positional.pop();
-
-  const completion: Node = {};
-  if (Object.keys(flagCompletion).length) completion.flag = flagCompletion;
-  if (positional.length) completion.positional = positional;
-  if (Object.keys(completion).length) spec.completion = completion;
-
-  const children = (bashly.commands ?? []).filter((c: Node) => !c.private);
-  if (children.length) spec.commands = children.map((c: Node) => command(c));
-
-  return spec;
 }
 
-const bashly = Bun.YAML.parse(await Bun.file(source).text()) as Node;
-const name: string = bashly.name;
-const spec = command(bashly, true);
+const spec = Bun.YAML.parse(await Bun.file(source).text()) as Node;
+const name: string = spec.name;
+const commands = (spec.commands ?? []).filter((c: Node) => !c.private).map((c: Node) => ({
+  name: c.name as string,
+  help: (c.help ?? "") as string,
+  args: (c.args ?? []).map(candidates) as Candidates[],
+  flags: [
+    ...(c.flags ?? []).filter((f: Node) => !f.private).map((f: Node) => ({
+      names: [f.long, f.short].filter(Boolean) as string[],
+      long: f.long as string,
+      help: (f.help ?? "") as string,
+      arg: Boolean(f.arg),
+      candidates: candidates(f),
+    })),
+    { names: ["--help", "-h"], long: "--help", help: "Show this help", arg: false, candidates: candidates({}) },
+  ],
+}));
 
-// self-check: a spec that silently lost a command is worse than no spec
-const expected = (bashly.commands ?? []).filter((c: Node) => !c.private).length;
-if ((spec.commands?.length ?? 0) !== expected) {
-  throw new Error(`${expected} public commands, ${spec.commands?.length ?? 0} in the spec`);
+// the union of a command's argument candidates (see the shortcut above)
+function argCandidates(command: (typeof commands)[number]): Candidates {
+  return {
+    commands: command.args.flatMap((a) => a.commands),
+    values: command.args.flatMap((a) => a.values),
+    directories: command.args.some((a) => a.directories),
+    files: command.args.some((a) => a.files),
+  };
 }
-for (const c of spec.commands ?? []) {
-  if (!c.description) throw new Error(`no description for ${c.name}`);
-}
 
-const yaml = Bun.YAML.stringify(spec, null, 2);
-await Bun.write(`dist/${name}.yaml`, yaml);
-console.log(`created dist/${name}.yaml`);
+const header = `# generated from ${source} by scripts/completions.ts -- do not edit`;
 
-// carapace emits per-shell scripts for a spec it has loaded, and it loads
-// specs from its config directory only
-const root = mkdtempSync(join(tmpdir(), "wt-carapace-"));
-await Bun.write(join(root, "carapace", "specs", `${name}.yaml`), yaml);
-
-for (const shell of shells) {
-  const run = Bun.spawnSync(["carapace", name, shell], {
-    env: { ...process.env, XDG_CONFIG_HOME: root },
-  });
-  const script = run.stdout.toString();
-  if (!run.success || !script.includes(name)) {
-    throw new Error(`carapace ${name} ${shell} failed: ${run.stderr.toString() || "empty output"}`);
+// --- fish: descriptions and command substitution are native --------------
+function fish(): string {
+  const sq = (s: string) => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+  // the substitutions land inside fish double quotes, which eat $ and \
+  const dq = (s: string) => s.replace(/[\\$"]/g, (c) => `\\${c}`);
+  const subst = (c: Candidates) => {
+    const parts = [...c.commands, ...(c.directories ? ["__fish_complete_directories"] : [])];
+    const values = c.values.length ? [`printf '%s\\n' ${c.values.join(" ")}`] : [];
+    return [...values, ...parts].map((p) => `(${dq(p)})`).join(" ");
+  };
+  const lines = [header, `complete -c ${name} -f`];
+  for (const c of commands) {
+    lines.push(`complete -c ${name} -n __fish_use_subcommand -a ${c.name} -d ${sq(c.help)}`);
   }
-  await Bun.write(`dist/${name}.${shell}`, script);
+  for (const c of commands) {
+    const seen = `-n '__fish_seen_subcommand_from ${c.name}'`;
+    for (const f of c.flags) {
+      const short = f.names.find((n) => n.length === 2 && !n.startsWith("--"));
+      const flag = [`complete -c ${name}`, seen, `-l ${f.long.replace(/^--/, "")}`];
+      if (short) flag.push(`-s ${short.slice(1)}`);
+      if (f.arg) flag.push("-x"); // takes a value, and never a file name
+      flag.push(`-d ${sq(f.help)}`);
+      // one line, as fish's own completions do: the values inherit the help
+      if (!empty(f.candidates)) flag.push(`-a "${subst(f.candidates)}"`);
+      lines.push(flag.join(" "));
+    }
+    const args = argCandidates(c);
+    if (!empty(args)) {
+      lines.push(`complete -c ${name} ${seen} ${args.files ? "-F" : `-a "${subst(args)}"`}`);
+    }
+  }
+  return lines.join("\n") + "\n";
+}
+
+// --- bash: compgen, no descriptions (bash cannot show them) --------------
+function bash(): string {
+  const words = (c: Candidates) => [...c.values, ...c.commands.map((cmd) => `$(${cmd})`)].join(" ");
+  const lines = [header, `_${name}_completions() {`,
+    `  local current=\${COMP_WORDS[COMP_CWORD]} previous=\${COMP_WORDS[COMP_CWORD-1]}`,
+    `  local command=\${COMP_WORDS[1]:-}`,
+    `  if ((COMP_CWORD == 1)); then`,
+    `    mapfile -t COMPREPLY < <(compgen -W ${JSON.stringify(commands.map((c) => c.name).join(" "))} -- "$current")`,
+    `    return`,
+    `  fi`,
+    `  case $command in`];
+  for (const c of commands) {
+    lines.push(`    ${c.name})`,
+      `      if [[ $current == -* ]]; then`,
+      `        mapfile -t COMPREPLY < <(compgen -W ${JSON.stringify(c.flags.flatMap((f) => f.names).join(" "))} -- "$current")`,
+      `        return`,
+      `      fi`);
+    for (const f of c.flags.filter((f) => f.arg && !empty(f.candidates))) {
+      lines.push(`      if [[ $previous == ${f.names.join(" || $previous == ")} ]]; then`,
+        `        mapfile -t COMPREPLY < <(compgen -W "${words(f.candidates)}" -- "$current")`,
+        `        return`,
+        `      fi`);
+    }
+    const args = argCandidates(c);
+    if (args.directories) lines.push(`      mapfile -t COMPREPLY < <(compgen -d -- "$current")`);
+    else if (args.files) lines.push(`      mapfile -t COMPREPLY < <(compgen -f -- "$current")`);
+    else if (!empty(args)) lines.push(`      mapfile -t COMPREPLY < <(compgen -W "${words(args)}" -- "$current")`);
+    lines.push(`      ;;`);
+  }
+  lines.push(`  esac`, `}`, `complete -F _${name}_completions ${name}`);
+  return lines.join("\n") + "\n";
+}
+
+// --- zsh: _describe carries the descriptions -----------------------------
+function zsh(): string {
+  const sq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
+  const described = (pairs: [string, string][]) => pairs.map(([v, d]) => sq(`${v}:${d.replace(/:/g, "\\:")}`)).join(" ");
+  const add = (c: Candidates, indent: string) => {
+    const lines: string[] = [];
+    if (c.values.length) lines.push(`${indent}compadd -- ${c.values.map(sq).join(" ")}`);
+    for (const cmd of c.commands) lines.push(`${indent}compadd -- \${(f)"$(${cmd})"}`);
+    if (c.directories) lines.push(`${indent}_directories`);
+    if (c.files) lines.push(`${indent}_files`);
+    return lines;
+  };
+  const lines = [`#compdef ${name}`, header, ``, `_${name}_completions() {`,
+    `  local -a commands=(${described(commands.map((c) => [c.name, c.help] as [string, string]))})`,
+    `  if ((CURRENT == 2)); then`,
+    `    _describe -t commands '${name} command' commands`,
+    `    return`,
+    `  fi`,
+    `  local current=$words[CURRENT] previous=$words[CURRENT-1]`,
+    `  case $words[2] in`];
+  for (const c of commands) {
+    lines.push(`    ${c.name})`,
+      `      if [[ $current == -* ]]; then`,
+      `        local -a flags=(${described(c.flags.flatMap((f) => f.names.map((n) => [n, f.help] as [string, string])))})`,
+      `        _describe -t flags flag flags`,
+      `        return`,
+      `      fi`);
+    for (const f of c.flags.filter((f) => f.arg && !empty(f.candidates))) {
+      lines.push(`      if [[ $previous == (${f.names.join("|")}) ]]; then`, ...add(f.candidates, "        "), `        return`, `      fi`);
+    }
+    lines.push(...add(argCandidates(c), "      "), `      ;;`);
+  }
+  lines.push(`  esac`, `}`, ``, `_${name}_completions "$@"`);
+  return lines.join("\n") + "\n";
+}
+
+// self-check: a script that silently lost a command is worse than no script
+const outputs: Record<string, string> = { fish: fish(), bash: bash(), zsh: zsh() };
+for (const [shell, body] of Object.entries(outputs)) {
+  for (const c of commands) {
+    if (!body.includes(c.name)) throw new Error(`${shell}: ${c.name} missing`);
+    // bash cannot display help, and zsh escapes the colons in it
+    const fragment = c.help.split(/[:\n]/)[0];
+    if (shell !== "bash" && !body.includes(fragment)) throw new Error(`${shell}: no help for ${c.name}`);
+  }
+}
+for (const [shell, body] of Object.entries(outputs)) {
+  await Bun.write(`dist/${name}.${shell}`, body);
   console.log(`created dist/${name}.${shell}`);
 }
