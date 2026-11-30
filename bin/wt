@@ -1,114 +1,114 @@
 #!/usr/bin/env bash
-# Logique des worktrees. La configuration est dans mise.toml, y compris le nom
-# des tâches et du groupe de daemons du projet : WT_SETUP, WT_TEARDOWN,
-# WT_ROUTES, WT_DAEMONS.
+# Worktree logic. All configuration lives in mise.toml, including the name of
+# this project's tasks and daemon group: WT_SETUP, WT_TEARDOWN, WT_ROUTES,
+# WT_DAEMONS.
 set -euo pipefail
 
 usage() {
   cat <<'EOF'
-usage :
-  wt clone <url> [dossier]                      clone nu + checkout principal
-  wt create <nouvelle-branche> [--from <ref>]   (défaut : HEAD)
-  wt setup                                      démarrer le checkout courant
-  wt rm <branche> [--force]                     supprime le worktree ET sa base
+usage:
+  wt clone <url> [dir]                    bare repo + main checkout
+  wt create <new-branch> [--from <ref>]   (default: HEAD)
+  wt setup                                start the current checkout
+  wt rm <branch> [--force]                removes the worktree AND its resources
   wt ls
 EOF
 }
-die() { echo "erreur : $*" >&2; exit 1; }
-# bin/wt ne connaît que ces quatre noms : le projet dit ce qu'ils appellent.
+die() { echo "error: $*" >&2; exit 1; }
+# bin/wt knows only these four names: the project says what they call.
 check_hooks() {
   local v missing=""
   for v in WT_SETUP WT_TEARDOWN WT_ROUTES WT_DAEMONS; do
     [ -n "${!v:-}" ] || missing="$missing $v"
   done
   [ -z "$missing" ] && return 0
-  die "variable(s) non définie(s) :$missing
+  die "undefined variable(s):$missing
 
-Déclarez dans la section [env] de mise.toml la tâche, ou le groupe de daemons,
-que chaque crochet doit appeler. Les noms sont libres : pointez-les vers vos
-tâches (\`mise tasks ls\` les liste). Exemple :
+In the [env] section of mise.toml, declare the task, or the daemon group, that
+each hook must call. The names are yours: point them at your own tasks
+(\`mise tasks ls\` lists them). Example:
 
   [env]
-  WT_SETUP = \"app:setup\"        # prépare ce worktree : dépendances,
-                                # migrations, ressources hors dépôt
-  WT_TEARDOWN = \"app:teardown\"  # détruit ce que WT_SETUP a créé (wt rm)
-  WT_ROUTES = \"caddy:routes\"    # écrit les blocs Caddy du worktree sur la
-                                # sortie standard, un par application
-  WT_DAEMONS = \"apps\"           # groupe de [daemon_groups] que ce worktree
-                                # démarre (sans le serveur de base de données)"
+  WT_SETUP = \"app:setup\"        # prepares this worktree: dependencies,
+                                # migrations, resources outside the repo
+  WT_TEARDOWN = \"app:teardown\"  # destroys what WT_SETUP created (wt rm)
+  WT_ROUTES = \"caddy:routes\"    # writes this worktree's Caddy blocks on
+                                # standard output, one per application
+  WT_DAEMONS = \"apps\"           # the [daemon_groups] group this worktree
+                                # starts (without the database server)"
 }
-wt_path() {  # dossier du worktree qui a la branche $1
+wt_path() {  # directory of the worktree holding branch $1
   git worktree list --porcelain | awk -v b="branch refs/heads/$1" \
     '/^worktree /{p=substr($0,10)} $0==b{print p}'
 }
 route_file() { echo "$CADDY_SITES_DIR/$APP_PROJECT--$APP_BRANCH.caddy"; }
 reload() { caddy reload --config "$CADDYFILE" --adapter caddyfile --address "$CADDY_ADMIN"; }
-lock() {  # un reload à la fois, même avec plusieurs agents
+lock() {  # one reload at a time, even with several agents
   local i=0
   until mkdir "$CADDY_SITES_DIR/.lock" 2>/dev/null; do
-    i=$((i+1)); [ $i -lt 120 ] || die "verrou bloqué : $CADDY_SITES_DIR/.lock"; sleep 0.5
+    i=$((i+1)); [ $i -lt 120 ] || die "stuck lock: $CADDY_SITES_DIR/.lock"; sleep 0.5
   done
   trap 'rmdir "$CADDY_SITES_DIR/.lock"' EXIT
 }
 unlock() { rmdir "$CADDY_SITES_DIR/.lock"; trap - EXIT; }
 owns() { grep -qxF "# $PWD" "$1" 2>/dev/null; }
-# premier checkout : la première entrée n'est pas un worktree si le dépôt est nu
+# main checkout: the first entry is not a worktree when the repo is bare
 main_dir() {
   git worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} /^HEAD /{print p; exit}'
 }
 new_dir() { echo "$(main_dir).worktrees/${1//\//-}"; }
-# configure un worktree avec SES variables et SA version de wt
+# sets a worktree up with ITS variables and ITS version of wt
 start() {
   ( cd "$1" && mise trust --quiet && mise exec -- bin/wt setup )
-  echo "dossier : $1"
+  echo "directory: $1"
 }
 
 setup() {
   local file routes
   check_hooks
-  # la réservation du nom porte sur la racine, même si on lance wt d'un sous-dossier
+  # the name is reserved for the root, even when wt runs from a subdirectory
   cd "$(git rev-parse --show-toplevel)"
-  [ -n "$APP_BRANCH" ] || die "HEAD détaché"
+  [ -n "$APP_BRANCH" ] || die "detached HEAD"
   file=$(route_file)
-  # réserver le nom AVANT app:setup : feat/x et feat-x donnent le même
+  # reserve the name BEFORE app:setup: feat/x and feat-x yield the same one
   lock
   if [ -f "$file" ]; then
-    owns "$file" || die "le nom '$APP_BRANCH' est déjà pris ($file)"
+    owns "$file" || die "the name '$APP_BRANCH' is already taken ($file)"
   else
     echo "# $PWD" > "$file"
   fi
   unlock
   mise run "$WT_SETUP"
-  # avant les routes : échoue si un port est occupé
+  # before the routes: fails if a port is taken
   mise daemons start "$WT_DAEMONS"
   routes=$(mise run "$WT_ROUTES")
   lock
   printf '# %s\n%s\n' "$PWD" "$routes" > "$file"
-  reload || { echo "# $PWD" > "$file"; die "caddy reload a échoué"; }
-  # adresses des blocs de caddy:routes : une par application, sans les nommer ici
-  # shortcut: une seule adresse par bloc ; à revoir si un bloc en liste plusieurs
+  reload || { echo "# $PWD" > "$file"; die "caddy reload failed"; }
+  # addresses of the caddy:routes blocks: one per app, without naming them here
+  # shortcut: a single address per block; revisit if a block lists several
   echo "$routes" | sed -n 's/^\([^ 	{][^ {]*\) *{$/https:\/\/\1/p'
 }
 
-# dépôt nu dans .bare + un dossier par worktree ; à lancer hors de tout dépôt
+# bare repo in .bare + one directory per worktree; run it outside any repo
 clone() {
   local url=${1:-} dir=${2:-} branch main
-  [ -n "$url" ] || die "usage : wt clone <url> [dossier]"
+  [ -n "$url" ] || die "usage: wt clone <url> [dir]"
   [ -n "$dir" ] || { dir=${url%.git}; dir=${dir%/}; dir=${dir##*/}; }
-  [ -n "$dir" ] || die "dossier introuvable dans l'url : $url"
-  [ ! -e "$dir" ] || [ -z "$(ls -A "$dir")" ] || die "le dossier n'est pas vide : $dir"
+  [ -n "$dir" ] || die "no directory name in the url: $url"
+  [ ! -e "$dir" ] || [ -z "$(ls -A "$dir")" ] || die "directory is not empty: $dir"
   mkdir -p "$dir"
   git clone --bare "$url" "$dir/.bare"
   echo "gitdir: ./.bare" > "$dir/.git"
-  # sans ce refspec, un clone nu ne voit aucune branche distante
+  # without this refspec, a bare clone sees no remote branch
   git -C "$dir" config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"
   git -C "$dir" fetch --all
-  branch=$(git -C "$dir" symbolic-ref --short HEAD) || die "branche par défaut introuvable"
-  git -C "$dir" worktree add "${branch//\//-}" "$branch"   # chemin relatif à $dir
+  branch=$(git -C "$dir" symbolic-ref --short HEAD) || die "no default branch found"
+  git -C "$dir" worktree add "${branch//\//-}" "$branch"   # path relative to $dir
   main=$dir/${branch//\//-}
-  echo "checkout principal : $main"
-  # le dépôt cloné n'utilise pas forcément ce kit
-  [ -f "$main/bin/wt" ] && echo "ensuite : cd $main && mise trust && mise exec -- wt setup"
+  echo "main checkout: $main"
+  # the cloned repo does not necessarily use this kit
+  [ -f "$main/bin/wt" ] && echo "next: cd $main && mise trust && mise exec -- wt setup"
   return 0
 }
 
@@ -116,57 +116,57 @@ create() {
   local branch="" from=HEAD dir
   while [ $# -gt 0 ]; do
     case $1 in
-      --from) [ -n "${2:-}" ] || die "--from attend une référence"; from=$2; shift 2 ;;
+      --from) [ -n "${2:-}" ] || die "--from expects a reference"; from=$2; shift 2 ;;
       --from=*) from=${1#--from=}; shift ;;
-      -*) die "option inconnue : $1" ;;
-      *) [ -z "$branch" ] || die "une seule branche à la fois"; branch=$1; shift ;;
+      -*) die "unknown option: $1" ;;
+      *) [ -z "$branch" ] || die "one branch at a time"; branch=$1; shift ;;
     esac
   done
-  [ -n "$branch" ] || die "usage : wt create <nouvelle-branche> [--from <ref>]"
-  git check-ref-format --branch "$branch" >/dev/null 2>&1 || die "nom de branche invalide : $branch"
-  ! git show-ref --verify --quiet "refs/heads/$branch" || die "la branche '$branch' existe déjà"
+  [ -n "$branch" ] || die "usage: wt create <new-branch> [--from <ref>]"
+  git check-ref-format --branch "$branch" >/dev/null 2>&1 || die "invalid branch name: $branch"
+  ! git show-ref --verify --quiet "refs/heads/$branch" || die "branch '$branch' already exists"
   ! git show-ref --verify --quiet "refs/remotes/origin/$branch" \
-    || die "la branche '$branch' existe déjà sur origin"
-  git rev-parse --verify --quiet "$from^{commit}" >/dev/null || die "référence introuvable : $from"
-  # vérifier avant de créer quoi que ce soit
-  git cat-file -e "$from:bin/wt" 2>/dev/null || die "'$from' ne contient pas bin/wt"
+    || die "branch '$branch' already exists on origin"
+  git rev-parse --verify --quiet "$from^{commit}" >/dev/null || die "reference not found: $from"
+  # check before creating anything
+  git cat-file -e "$from:bin/wt" 2>/dev/null || die "'$from' does not contain bin/wt"
   dir=$(new_dir "$branch")
-  [ ! -e "$dir" ] || die "le dossier existe déjà : $dir"
+  [ ! -e "$dir" ] || die "directory already exists: $dir"
   git worktree add --no-track -b "$branch" "$dir" "$from"
   start "$dir"
 }
 
-# s'exécute dans le worktree à supprimer, donc avec SES variables
+# runs inside the worktree being removed, hence with ITS variables
 remove_inside() {
   local file
   check_hooks
   file=$(route_file)
-  # échoue si rien n'a jamais démarré : cela ne doit pas bloquer la suppression
-  mise daemons stop || echo "aucun daemon arrêté" >&2
-  # on ne détruit les ressources que si ce worktree a réservé le nom
+  # fails when nothing ever started: that must not block the removal
+  mise daemons stop || echo "no daemon stopped" >&2
+  # resources are destroyed only if this worktree reserved the name
   if owns "$file"; then
     mise run "$WT_TEARDOWN"
     lock
     rm -f "$file"
     reload
   else
-    echo "ressources conservées : ce worktree n'a pas réservé le nom $APP_BRANCH" >&2
+    echo "resources kept: this worktree did not reserve the name $APP_BRANCH" >&2
   fi
 }
 
 remove() {
-  local branch=${1:?usage : wt rm <branche> [--force]} force=${2:-} dir main
+  local branch=${1:?usage: wt rm <branch> [--force]} force=${2:-} dir main
   main=$(main_dir)
   dir=$(wt_path "$branch")
-  [ -n "$dir" ] || die "aucun worktree pour $branch"
-  [ "$dir" != "$main" ] || die "refus de supprimer le checkout principal"
-  # vérifier AVANT de détruire quoi que ce soit
+  [ -n "$dir" ] || die "no worktree for $branch"
+  [ "$dir" != "$main" ] || die "refusing to remove the main checkout"
+  # check BEFORE destroying anything
   [ "$force" = --force ] || [ -z "$(git -C "$dir" status --porcelain)" ] \
-    || die "modifications non commitées dans $dir (--force pour les perdre)"
+    || die "uncommitted changes in $dir (--force to lose them)"
   ( cd "$dir" && mise exec -- bin/wt remove-inside )
   cd "$main"
   git worktree remove ${force:+"$force"} "$dir"
-  mise --yes daemons prune || echo "à faire à la main : mise daemons prune" >&2
+  mise --yes daemons prune || echo "to do by hand: mise daemons prune" >&2
 }
 
 cmd=${1:-help}
@@ -177,5 +177,5 @@ case $cmd in
   ls) git worktree list ;;
   help|-h|--help) usage ;;
   remove-inside) remove_inside ;;
-  *) usage >&2; die "commande inconnue : $cmd" ;;
+  *) usage >&2; die "unknown command: $cmd" ;;
 esac

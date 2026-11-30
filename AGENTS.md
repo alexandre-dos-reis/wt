@@ -1,7 +1,7 @@
-## Environnement de développement (un worktree par agent)
-- Travaille uniquement dans ce worktree.
-- Une application écoute sur `PORT` et joint les autres uniquement par leur URL
-  (`$FRONT_URL`, `$API_URL`). N'utilise jamais le port d'une autre application.
-- Base : `$DATABASE_URL`. N'écris aucun domaine, port ou nom de base en dur.
-- Daemons : `mise daemons status`, `mise daemons logs api -n 50`, `mise daemons restart api`.
-- N'arrête pas l'instance Postgres du projet ni Caddy, et ne lance pas `wt rm`.
+## Development environment (one worktree per agent)
+- Work only in this worktree.
+- An application listens on `PORT` and reaches the others only through their URL
+  (`$FRONT_URL`, `$API_URL`). Never use another application's port.
+- Database: `$DATABASE_URL`. Never hardcode a domain, a port or a database name.
+- Daemons: `mise daemons status`, `mise daemons logs api -n 50`, `mise daemons restart api`.
+- Do not stop the project's Postgres instance or Caddy, and do not run `wt rm`.
