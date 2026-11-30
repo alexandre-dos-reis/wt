@@ -84,8 +84,8 @@ Two optional variables:
 
 Copy `bin/wt`, export the two hooks, and that is the whole contract:
 
-    WT_SETUP="make dev-up"       # or npm run, docker compose up -d, ./script
-    WT_TEARDOWN="make dev-down"
+    WT_SETUP="make worktree-setup"        # or: npm run worktree:setup
+    WT_TEARDOWN="make worktree-teardown"  # or: ./bin/worktree-teardown
 
 What those commands isolate per worktree — a port, a URL, a database, a
 container — is yours to decide, and is where the real work lives. The rest of
