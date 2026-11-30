@@ -1,34 +1,10 @@
 die() { echo "error: $*" >&2; exit 1; }
 
-# wt knows only these two hooks: the project says what they run.
-# with no argument: both hooks, so a missing WT_HOOK_TEARDOWN is caught at setup
-# time, not once the worktree has resources that can no longer be cleaned up
-check_hooks() {
-  local v missing="" vars=("$@")
-  [ $# -gt 0 ] || vars=(WT_HOOK_SETUP WT_HOOK_TEARDOWN)
-  for v in "${vars[@]}"; do
-    [ -n "${!v:-}" ] || missing="$missing $v"
-  done
-  [ -z "$missing" ] && return 0
-  die "undefined variable(s):$missing
-
-Each hook is a shell command, exported by whatever loads this project's
-environment (mise, direnv, a .env file...). Example, with mise:
-
-  [env]
-  WT_HOOK_SETUP = \"mise run app:setup\"        # everything this worktree needs
-                                              # to answer: dependencies,
-                                              # migrations, resources outside
-                                              # the repo, processes, routes.
-                                              # Prints its URLs.
-  WT_HOOK_TEARDOWN = \"mise run app:teardown\"  # undoes all of it (wt rm)
-
-Optional: WT_EXEC, a prefix that runs a command with a worktree's own
-environment (\"mise trust --quiet && mise exec --\"); WT_HOOK_PRUNE, cleanup
-run in the main checkout after a worktree is removed."
-}
-
-# a hook is a shell command, not a program: it may use &&, pipes, variables
+# Every hook is optional: a project may use wt as plain git plumbing, and a
+# setup with nothing to undo needs no teardown. wt says what it skipped rather
+# than refusing. The contract is documented in the README, not in an error.
+#
+# A hook is a shell command, not a program: it may use &&, pipes, variables.
 run_hook() { sh -c "${!1}"; }
 
 # runs a command with the environment of the current directory's worktree

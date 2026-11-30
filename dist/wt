@@ -19,7 +19,7 @@ version_command() {
 wt_usage() {
   if [[ -n $long_usage ]]; then
     printf "wt\n\n"
-    printf "  Worktree logic. Tool-agnostic and stateless: it writes nothing of its own,\n  and every project-specific action is a shell command read from an environment\n  variable (WT_HOOK_SETUP, WT_HOOK_TEARDOWN, and the optional WT_EXEC and\n  WT_HOOK_PRUNE). It is a single command on your PATH, driving any project\n  that exports the hooks.\n  See the README.\n\n"
+    printf "  Worktree logic. Tool-agnostic and stateless: it writes nothing of its own,\n  and every project-specific action is a shell command read from an environment\n  variable (WT_HOOK_SETUP, WT_HOOK_TEARDOWN, WT_HOOK_PRUNE, WT_EXEC). All of\n  them are optional: with none, wt is plain git plumbing. It is a single\n  command on your PATH, driving any project that exports the hooks.\n  See the README.\n\n"
   else
     printf "wt - Worktree logic. Tool-agnostic and stateless: it writes nothing of its own,\n\n"
   fi
@@ -301,35 +301,11 @@ inspect_args() {
 # src/lib/helpers.sh
 die() { echo "error: $*" >&2; exit 1; }
 
-# wt knows only these two hooks: the project says what they run.
-# with no argument: both hooks, so a missing WT_HOOK_TEARDOWN is caught at setup
-# time, not once the worktree has resources that can no longer be cleaned up
-check_hooks() {
-  local v missing="" vars=("$@")
-  [ $# -gt 0 ] || vars=(WT_HOOK_SETUP WT_HOOK_TEARDOWN)
-  for v in "${vars[@]}"; do
-    [ -n "${!v:-}" ] || missing="$missing $v"
-  done
-  [ -z "$missing" ] && return 0
-  die "undefined variable(s):$missing
-
-Each hook is a shell command, exported by whatever loads this project's
-environment (mise, direnv, a .env file...). Example, with mise:
-
-  [env]
-  WT_HOOK_SETUP = \"mise run app:setup\"        # everything this worktree needs
-                                              # to answer: dependencies,
-                                              # migrations, resources outside
-                                              # the repo, processes, routes.
-                                              # Prints its URLs.
-  WT_HOOK_TEARDOWN = \"mise run app:teardown\"  # undoes all of it (wt rm)
-
-Optional: WT_EXEC, a prefix that runs a command with a worktree's own
-environment (\"mise trust --quiet && mise exec --\"); WT_HOOK_PRUNE, cleanup
-run in the main checkout after a worktree is removed."
-}
-
-# a hook is a shell command, not a program: it may use &&, pipes, variables
+# Every hook is optional: a project may use wt as plain git plumbing, and a
+# setup with nothing to undo needs no teardown. wt says what it skipped rather
+# than refusing. The contract is documented in the README, not in an error.
+#
+# A hook is a shell command, not a program: it may use &&, pipes, variables.
 run_hook() { sh -c "${!1}"; }
 
 # runs a command with the environment of the current directory's worktree
@@ -433,10 +409,10 @@ wt_checkout_command() {
 wt_setup_command() {
 
   # src/setup_command.sh
-  check_hooks
   # the hooks run at the root, even when wt is called from a subdirectory
   cd "$(git rev-parse --show-toplevel)"
   git symbolic-ref --quiet HEAD >/dev/null || die "detached HEAD"
+  [ -n "${WT_HOOK_SETUP:-}" ] || { echo "no WT_HOOK_SETUP: nothing to set up" >&2; exit 0; }
   run_hook WT_HOOK_SETUP
 
 }
@@ -474,7 +450,7 @@ wt_remove_inside_command() {
 
   # src/remove_inside_command.sh
   # runs inside the worktree being removed, hence with ITS variables
-  check_hooks WT_HOOK_TEARDOWN   # WT_HOOK_SETUP is useless here: never block a cleanup
+  [ -n "${WT_HOOK_TEARDOWN:-}" ] || exit 0
   # a failure aborts wt rm: the worktree stays, with its resources
   run_hook WT_HOOK_TEARDOWN
 
