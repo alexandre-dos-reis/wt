@@ -1,4 +1,4 @@
-# Toute la configuration du projet est ici. bin/wt ne contient que la logique.
+# All of this project's configuration lives here. bin/wt holds only the logic.
 [settings]
 experimental = true
 
@@ -7,10 +7,10 @@ node = "24"
 pitchfork = "latest"
 
 [vars]
-project = "my-project"   # même valeur que [daemons_settings].namespace
-# nom de branche utilisable dans un domaine (63 caractères max)
+project = "my-project"   # same value as [daemons_settings].namespace
+# branch name usable in a domain (63 characters max)
 branch = "{{ exec(command='git branch --show-current') | trim | slugify | truncate(length=63, end='') }}"
-# base : le nom de la branche, 63 caractères max (hash si le nom est tronqué)
+# database: the branch name, 63 characters max (hashed when truncated)
 db_full = "{{ vars.branch | replace(from='-', to='_') }}"
 db = "{% if vars.db_full | length > 63 %}{{ vars.db_full | truncate(length=54, end='') }}_{{ vars.db_full | hash(len=8) }}{% else %}{{ vars.db_full }}{% endif %}"
 
@@ -18,42 +18,49 @@ db = "{% if vars.db_full | length > 63 %}{{ vars.db_full | truncate(length=54, e
 APP_PROJECT = "{{ vars.project }}"
 APP_BRANCH = "{{ vars.branch }}"
 
-# Domaines : c'est la seule chose que les applications savent les unes des autres
+# Domains: the only thing the applications know about each other
 FRONT_DOMAIN = "{{ vars.branch }}.front.{{ vars.project }}"
 API_DOMAIN = "{{ vars.branch }}.api.{{ vars.project }}"
 FRONT_URL = "https://{{ env.FRONT_DOMAIN }}"
 API_URL = "https://{{ env.API_DOMAIN }}"
 
-# Postgres : une base par branche (le serveur est [daemons.postgres])
+# Postgres: one database per branch (the server is [daemons.postgres])
 PGDATABASE = "{{ vars.db }}"
-DATABASE_URL = "postgresql://postgres@127.0.0.1:{{ env.PGPORT }}/{{ vars.db }}"   # PGPORT = port du daemon
-# le checkout principal, qui héberge le serveur
-MAIN_DIR = "{{ exec(command='git worktree list --porcelain') | split(pat='\n') | first | replace(from='worktree ', to='') }}"
+DATABASE_URL = "postgresql://postgres@127.0.0.1:{{ env.PGPORT }}/{{ vars.db }}"   # PGPORT = the daemon's port
+# the main checkout, which hosts the server (the 1st entry is the bare repo
+# when the project was cloned with `wt clone`)
+MAIN_DIR = '''{{ exec(command="git worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} /^HEAD /{print p; exit}'") | trim }}'''
 
-# la commande `wt` du projet
+# What bin/wt calls in this project: it knows no other name.
+WT_SETUP = "app:setup"        # prepares this worktree
+WT_TEARDOWN = "app:teardown"  # destroys what WT_SETUP created (wt rm)
+WT_ROUTES = "caddy:routes"    # this worktree's Caddy blocks
+WT_DAEMONS = "apps"           # daemon group started by each worktree
+
+# this project's `wt` command
 _.path = ["{{ config_root }}/bin"]
 
-# Machine : valeurs par défaut, remplaçables dans ~/.config/mise/config.toml
+# Machine: defaults, overridable in ~/.config/mise/config.toml
 CADDYFILE = "{{ env.CADDYFILE | default(value='/etc/caddy/Caddyfile') }}"
 CADDY_ADMIN = "{{ env.CADDY_ADMIN | default(value='unix//run/caddy/admin.sock') }}"
 CADDY_SITES_DIR = "{{ env.CADDY_SITES_DIR | default(value='/etc/caddy/sites') }}"
 
 [daemons_settings]
-namespace = "my-project"   # mise ajoute un suffixe dans chaque worktree
+namespace = "my-project"   # mise appends a suffix in each worktree
 
-# Une seule instance Postgres par projet : elle n'est démarrée que depuis le
-# checkout principal. Port fixe, différent pour chaque projet.
+# One Postgres instance per project: started from the main checkout only.
+# Fixed port, different for every project.
 [daemons.postgres]
 preset = "postgres"
 version = "18"
 port = 5432
 
-# ce que démarre chaque checkout (sans Postgres)
+# what each checkout starts (without Postgres)
 [daemon_groups]
 apps = ["api", "front"]
 
-# Chaque application reçoit uniquement SON port, dans PORT.
-# En ajoutant une application, ajoutez son -u à chaque commande.
+# Each application gets ITS port only, in PORT.
+# When adding an application, add its -u to every command.
 [daemons.api]
 run = 'exec env -u FRONT_PORT -u API_PORT PORT="$API_PORT" node dev/server.mjs api'
 port = { auto = true, base = 4000 }
@@ -61,14 +68,14 @@ proxy = false
 ready_cmd = 'curl -fsS "http://127.0.0.1:$API_PORT/" >/dev/null'
 
 [daemons.front]
-# Vite : ... PORT="$FRONT_PORT" sh -c 'exec npm run dev -- --host 127.0.0.1 --port "$PORT" --strictPort'
+# Vite: ... PORT="$FRONT_PORT" sh -c 'exec npm run dev -- --host 127.0.0.1 --port "$PORT" --strictPort'
 run = 'exec env -u FRONT_PORT -u API_PORT PORT="$FRONT_PORT" node dev/server.mjs front'
 port = { auto = true, base = 3000 }
 proxy = false
 ready_cmd = 'curl -fsS "http://127.0.0.1:$FRONT_PORT/health" >/dev/null'
 depends = ["api"]
 
-# Seul endroit, avec les daemons, qui associe un domaine à un port
+# The only place, along with the daemons, that maps a domain to a port
 [tasks."caddy:routes"]
 quiet = true
 run = '''
@@ -85,13 +92,14 @@ EOF
 '''
 
 [tasks."db:start"]
-description = "Démarrer l'instance Postgres du projet"
+description = "Start this project's Postgres instance"
 run = 'mise -C "$MAIN_DIR" daemons start postgres'
 
 [tasks."db:create"]
 depends = ["db:start"]
 run = '''
 set -eu
+case $PGDATABASE in postgres|template0|template1) echo "system database: $PGDATABASE" >&2; exit 1;; esac
 sql() { mise -C "$MAIN_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=1 -Atc "$1"; }
 found=$(sql "SELECT 1 FROM pg_database WHERE datname = '$PGDATABASE'")
 [ "$found" = 1 ] || sql "CREATE DATABASE \"$PGDATABASE\""
@@ -101,12 +109,17 @@ found=$(sql "SELECT 1 FROM pg_database WHERE datname = '$PGDATABASE'")
 depends = ["db:start"]
 run = '''
 set -eu
-case $PGDATABASE in postgres|template0|template1) echo "base système : $PGDATABASE" >&2; exit 1;; esac
+case $PGDATABASE in postgres|template0|template1) echo "system database: $PGDATABASE" >&2; exit 1;; esac
 mise -C "$MAIN_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS \"$PGDATABASE\" WITH (FORCE)"
 '''
 
-# Dépendances et migrations de VOTRE projet
+# The two hooks bin/wt calls: prepare, then destroy, this worktree's resources
+# living outside the repo (here a Postgres database).
 [tasks."app:setup"]
 depends = ["db:create"]
-run = "echo 'ajoutez ici : npm ci && npm run db:migrate'"
+run = "echo 'add here: npm ci && npm run db:migrate'"
+
+[tasks."app:teardown"]
+depends = ["db:drop"]
+run = "echo 'add here the teardown of your other resources'"
