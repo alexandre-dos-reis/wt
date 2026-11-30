@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Worktree logic. Tool-agnostic and stateless: it writes nothing of its own,
 # and every project-specific action is a shell command read from an environment
-# variable (WT_SETUP, WT_TEARDOWN, and the optional WT_EXEC, WT_PRUNE).
+# variable (WT_SETUP, WT_TEARDOWN, and the optional WT_EXEC, WT_PRUNE). The script
+# lives at the root of the project it drives.
 # See the README.
 set -euo pipefail
 
@@ -16,7 +17,7 @@ usage:
 EOF
 }
 die() { echo "error: $*" >&2; exit 1; }
-# bin/wt knows only these two hooks: the project says what they run.
+# wt knows only these two hooks: the project says what they run.
 check_hooks() {
     local v missing=""
     for v in WT_SETUP WT_TEARDOWN; do
@@ -54,7 +55,7 @@ main_dir() {
 new_dir() { echo "$(main_dir).worktrees/${1//\//-}"; }
 # sets a worktree up with ITS variables and ITS version of wt
 start() {
-    ( cd "$1" && exec_in bin/wt setup )
+    ( cd "$1" && exec_in ./wt setup )
     echo "directory: $1"
 }
 
@@ -85,7 +86,7 @@ clone() {
     main=$dir/${branch//\//-}
     echo "main checkout: $main"
     # the cloned repo does not necessarily use this kit
-    [ -f "$main/bin/wt" ] && echo "next: cd $main, load its environment, then bin/wt setup"
+    [ -f "$main/wt" ] && echo "next: cd $main, load its environment, then ./wt setup"
     return 0
 }
 
@@ -106,7 +107,7 @@ create() {
         || die "branch '$branch' already exists on origin"
     git rev-parse --verify --quiet "$from^{commit}" >/dev/null || die "reference not found: $from"
     # check before creating anything
-    git cat-file -e "$from:bin/wt" 2>/dev/null || die "'$from' does not contain bin/wt"
+    git cat-file -e "$from:wt" 2>/dev/null || die "'$from' does not contain wt"
     dir=$(new_dir "$branch")
     [ ! -e "$dir" ] || die "directory already exists: $dir"
     git worktree add --no-track -b "$branch" "$dir" "$from"
@@ -129,7 +130,7 @@ remove() {
     # check BEFORE destroying anything
     [ "$force" = --force ] || [ -z "$(git -C "$dir" status --porcelain)" ] \
         || die "uncommitted changes in $dir (--force to lose them)"
-    ( cd "$dir" && exec_in bin/wt remove-inside )
+    ( cd "$dir" && exec_in ./wt remove-inside )
     cd "$main"
     git worktree remove ${force:+"$force"} "$dir"
     [ -z "${WT_PRUNE:-}" ] || run_hook WT_PRUNE || echo "to do by hand: $WT_PRUNE" >&2

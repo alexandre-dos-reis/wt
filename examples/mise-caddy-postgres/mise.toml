@@ -1,4 +1,5 @@
-# All of this project's configuration lives here. bin/wt holds only the logic.
+# All of this project's configuration lives here. ./wt holds only the logic.
+# Copy this file to the root of your project, next to ./wt.
 [settings]
 experimental = true
 
@@ -34,7 +35,7 @@ DATABASE_URL = "postgresql://postgres@127.0.0.1:{{ env.PGPORT }}/{{ vars.db }}" 
 # when the project was cloned with `wt clone`)
 MAIN_DIR = '''{{ exec(command="git worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} /^HEAD /{print p; exit}'") | trim }}'''
 
-# What bin/wt runs in this project: shell commands, so wt itself knows nothing
+# What ./wt runs in this project: shell commands, so wt itself knows nothing
 # about mise. Another project could point these at make, npm or a script.
 WT_SETUP = "mise run app:setup"        # makes this worktree answer
 WT_TEARDOWN = "mise run app:teardown"  # undoes it (wt rm)
@@ -48,7 +49,7 @@ CADDYFILE = "{{ env.CADDYFILE | default(value='/etc/caddy/Caddyfile') }}"
 CADDY_ADMIN = "{{ env.CADDY_ADMIN | default(value='unix//run/caddy/admin.sock') }}"
 
 # this project's `wt` command
-_.path = ["{{ config_root }}/bin"]
+_.path = ["{{ config_root }}"]   # ./wt, at the project root
 
 
 [daemons_settings]
@@ -154,7 +155,7 @@ mise -C "$MAIN_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=
   -c "DROP DATABASE IF EXISTS \"$PGDATABASE\" WITH (FORCE)"
 '''
 
-# The two hooks bin/wt calls. Everything this worktree needs, in order: the
+# The two hooks ./wt calls. Everything this worktree needs, in order: the
 # resources outside the repo, the dependencies, the processes, then the routes
 # (which need the ports the daemons just got). Ends with the URLs, which is all
 # `wt setup` and `wt create` print.

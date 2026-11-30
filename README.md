@@ -3,13 +3,19 @@
 One git worktree per branch, each with its own resources — URLs, ports,
 database — so several agents work in parallel without colliding.
 
-`bin/wt` is **a single bash script, tool-agnostic and stateless**. It does the
+`wt` is **a single bash script, tool-agnostic and stateless**, living at the
+root of the project it drives. It does the
 git plumbing (clone, create, remove, list) and nothing else: everything
 project-specific is a **shell command read from an environment variable**. It
 writes no config, state or lock file of its own, needs no runtime beyond git
 and bash, and knows nothing of your stack. The example in this repo is built
 with mise, Caddy and Postgres; `make`, `npm run`, `docker compose`, direnv or a
 script of your own work the same.
+
+Layout of this repository:
+
+    wt                            the script, and all of it
+    examples/mise-caddy-postgres/ one working answer, to copy to your root
 
 ## Commands
 
@@ -20,7 +26,7 @@ script of your own work the same.
     wt rm <branch> [--force]                remove worktree + its resources
     wt help
 
-Call it as `bin/wt` from the checkout, or put it on your `PATH`.
+Call it as `./wt` from the checkout, or put the project root on your `PATH`.
 
 ### wt clone <url> [dir]
 Optional, and the only command that runs outside a repository: it replaces
@@ -28,7 +34,7 @@ Optional, and the only command that runs outside a repository: it replaces
 `<dir>/<default branch>`, and later worktrees to
 `<main checkout>.worktrees/`. The directory must be empty or must not exist.
 
-Reads no variable at all, so any copy of `bin/wt` can clone any repository —
+Reads no variable at all, so any copy of the script can clone any repository —
 keep one at `~/.local/bin/wt` if you like.
 
 ### wt setup
@@ -43,7 +49,7 @@ Creates the branch (default from `HEAD`), its worktree in
 directory to start your agent in.
 
 Refuses a branch that already exists, locally or on `origin` as of the last
-`git fetch`. `--from` must point at a ref containing `bin/wt`; it is not
+`git fetch`. `--from` must point at a ref containing `wt`; it is not
 tracked as upstream.
 
 ### wt rm <branch> [--force]
@@ -55,7 +61,7 @@ to run with uncommitted changes, unless `--force`. To reopen the branch later:
 
     git worktree add ../<project>.worktrees/<dir> <branch>
     cd ../<project>.worktrees/<dir>
-    bin/wt setup          # with this worktree's environment loaded
+    ./wt setup            # with this worktree's environment loaded
 
 ## The two hooks
 
@@ -77,19 +83,21 @@ Two optional variables:
 
 | variable | role |
 | --- | --- |
-| `WT_EXEC` | prefix that runs `bin/wt` with a *target* worktree's environment (`wt create`, `wt rm`). Empty: `wt` is run as is, which assumes the environment follows the directory (direnv, a shell hook) |
+| `WT_EXEC` | prefix that runs `wt` with a *target* worktree's environment (`wt create`, `wt rm`). Empty: `wt` is run as is, which assumes the environment follows the directory (direnv, a shell hook) |
 | `WT_PRUNE` | runs in the main checkout **after** the worktree is gone: frees its ports, drops its route, whatever only makes sense once it is removed |
 
 ## Use it in your project
 
-Copy `bin/wt`, export the two hooks, and that is the whole contract:
+Copy `wt` to the root of your project, export the two hooks, and that is the
+whole contract:
 
     WT_SETUP="make worktree-setup"        # or: npm run worktree:setup
     WT_TEARDOWN="make worktree-teardown"  # or: ./bin/worktree-teardown
 
 What those commands isolate per worktree — a port, a URL, a database, a
 container — is yours to decide, and is where the real work lives. The rest of
-this README is one complete answer, the one this repo ships.
+this README is one complete answer, the one this repo ships in
+`examples/mise-caddy-postgres/`.
 
 ---
 
@@ -102,8 +110,10 @@ this README is one complete answer, the one this repo ships.
     mise + pitchfork: each worktree's daemons
     1 Postgres instance per project: 1 database per worktree
 
-Here `wt` is on the `PATH` inside the project (via mise). Outside an activated
-shell: `mise exec -- wt ...`.
+The files are in `examples/mise-caddy-postgres/`: they belong at the root of
+your project, next to `wt`, not in this layout. Once there, `wt` is on the
+`PATH` inside the project (via mise); outside an activated shell,
+`mise exec -- wt ...`.
 
 ## Install, once per machine
 
@@ -166,11 +176,12 @@ suit you, plus `NODE_EXTRA_CA_CERTS` with the absolute path of Caddy's
 
 ## Install, once per project
 
-Copy `mise.toml`, `bin/`, `AGENTS.md` and the `.gitignore` line to the root of
-your project (plus `dev/` for the demo), merging with what you have. Then
-**commit, and run `mise trust` and `wt setup` in the main checkout.**
+Copy `wt` and the contents of `examples/mise-caddy-postgres/` (`mise.toml`,
+`AGENTS.md`, and `dev/` for the demo) to the root of your project, plus the
+`.gitignore` line, merging with what you have. Then **commit, and run `mise
+trust` and `wt setup` in the main checkout.**
 
-Everything is configured in `mise.toml`; `bin/wt` holds only the logic. Adapt
+Everything is configured in `mise.toml`; `wt` holds only the logic. Adapt
 `project` and `namespace` (same value, no dot: they name the pitchfork
 namespace), `domain` (the URL suffix), the daemons, `app:setup` and
 `app:teardown`. To add an application: its `_DOMAIN` / `_URL`, its daemon, its
@@ -209,9 +220,9 @@ Two consequences:
   no longer sees it.
 
 nginx, Traefik or an `ssh` tunnel replaces `caddy:routes` + `caddy:reload`
-alone; `bin/wt` is unaffected.
+alone; `wt` is unaffected.
 
-A project with no database keeps `bin/wt` as is: drop `[daemons.postgres]`, the
+A project with no database keeps `wt` as is: drop `[daemons.postgres]`, the
 `db:*` tasks and the matching `depends`.
 
 ## On the application side
