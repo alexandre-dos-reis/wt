@@ -1,59 +1,77 @@
-# One worktree per agent: https://<branch>.<app>.my-project
+# wt — one worktree per agent
+
+One git worktree per branch, each with its own URLs, ports and database:
+
+    https://<branch>.<app>.my-project
 
     browser -> dnsmasq (*.my-project = 127.0.0.1)
             -> Caddy :443 (internal TLS) -> 127.0.0.1:<worktree port>
     mise + pitchfork: each worktree's daemons
     1 Postgres instance per project: 1 database per worktree
 
-pitchfork has its own proxy, but its names are `<daemon>.<worktree>.<project>`
-(with no worktree part on the main checkout). To get `<branch>.<app>`, and
-since Caddy already owns 443, routing goes through Caddy. Do not enable the
-pitchfork proxy for this project.
+## Commands
 
-## 1. Once per machine
+    wt clone <url> [dir]                    bare repo in .bare + main checkout
+    wt setup                                set up the current checkout
+    wt create <branch> [--from <ref>]       new branch, worktree, set up
+    wt ls
+    wt rm <branch> [--force]                remove worktree + its resources
+    wt help
 
-Requirements: a recent mise (tested: 2026.11.14), the `caddy` command, git,
-curl. mise daemons are **experimental**.
+`wt` is on the `PATH` inside the project (via mise). Outside an activated
+shell: `mise exec -- wt ...`.
 
-### ~/.config/mise/config.toml (merge with what you have)
+### wt clone <url> [dir]
+Optional, and the only command that runs outside a repository: it replaces
+`git clone`. The repository goes to `<dir>/.bare`, the main checkout to
+`<dir>/<default branch>`, and later worktrees to
+`<main checkout>.worktrees/`. The directory must be empty or must not exist.
 
-    [env]   # only if the defaults in mise.toml do not suit you
-    CADDYFILE = "/etc/caddy/Caddyfile"             # your Caddyfile
-    CADDY_ADMIN = "unix//run/caddy/admin.sock"     # your socket
-    CADDY_SITES_DIR = "/etc/caddy/sites"           # writable by you
+Reads no project configuration, so any copy of `bin/wt` can clone any
+repository — keep one at `~/.local/bin/wt` if you like.
 
-On macOS (Homebrew), the Caddyfile usually is `$(brew --prefix)/etc/Caddyfile`.
+### wt setup
+Run in a checkout: reserves its name, runs `WT_SETUP`, starts `WT_DAEMONS`,
+writes its Caddy routes and reloads Caddy. Prints the URLs. Run it in the main
+checkout first, in each worktree after a machine restart, and again after a
+failed setup.
 
-### Caddy
-Add this at the end of the Caddyfile (same directory as CADDY_SITES_DIR):
+### wt create <branch> [--from <ref>]
+Creates the branch (default from `HEAD`), its worktree in
+`<main checkout>.worktrees/<branch>`, and runs `wt setup` there. Prints the
+directory to start your agent in.
+
+Refuses a branch that already exists, locally or on `origin` as of the last
+`git fetch`. `--from` must point at a ref containing `bin/wt`; it is not
+tracked as upstream.
+
+### wt rm <branch> [--force]
+Runs `WT_TEARDOWN` (which drops the database), stops the daemons, removes the
+route and the worktree. **Keeps the git branch.** Refuses to run with
+uncommitted changes, unless `--force`. To reopen the branch later:
+
+    git worktree add ../<project>.worktrees/<dir> <branch>
+    cd ../<project>.worktrees/<dir>
+    mise trust
+    mise exec -- wt setup
+
+## Install, once per machine
+
+Requirements: a recent mise (tested: 2026.11.14), `caddy`, git, curl. mise
+daemons are **experimental**.
+
+In the Caddyfile, and create that directory, writable by you and readable by
+Caddy:
 
     import /etc/caddy/sites/*.caddy
 
-Create that directory: it must be writable by you and readable by Caddy
-(otherwise the routes vanish when the service restarts).
-Your user must be able to write to the admin socket, for example with
-`admin "unix//run/caddy/admin.sock|0220"` and the right group. That access
-grants full control over Caddy.
-
-**Careful**: the script runs `caddy reload` from the Caddyfile. That replaces
-the whole active config. If you add routes through the JSON API (or start Caddy
-with `--resume`), do not use this kit as is.
-If your Caddyfile uses `{$VARIABLES}`, they must exist in your shell.
-
-Trust the local authority:
+Your user must be able to write to the admin socket, e.g.
+`admin "unix//run/caddy/admin.sock|0220"` with the right group — that grants
+full control over Caddy. Then:
 
     caddy trust --address unix//run/caddy/admin.sock
 
-The applications call each other over HTTPS. For Node, add
-`NODE_EXTRA_CA_CERTS` under `[env]` in the same global config, with the
-absolute path of Caddy's `root.crt` (readable by you). The demo needs it.
-
-### DNS (/etc/hosts has no wildcards)
-`my-project` is used here as a local suffix: it is not a name reserved for that
-purpose. In the browser, type the address with `https://`, otherwise it may be
-taken for a search. The browser's secure DNS (DoH) can bypass local resolution.
-
-macOS:
+DNS, macOS:
 
     brew install dnsmasq
     printf 'address=/my-project/127.0.0.1\nlocal=/my-project/\n' >> "$(brew --prefix)/etc/dnsmasq.conf"
@@ -61,7 +79,7 @@ macOS:
     sudo mkdir -p /etc/resolver
     echo 'nameserver 127.0.0.1' | sudo tee /etc/resolver/my-project
 
-Linux with systemd-resolved: in the dnsmasq config
+DNS, Linux with systemd-resolved — in the dnsmasq config:
 
     port=5354
     listen-address=127.0.0.1
@@ -69,25 +87,46 @@ Linux with systemd-resolved: in the dnsmasq config
     address=/my-project/127.0.0.1
     local=/my-project/
 
-then in `/etc/systemd/resolved.conf.d/my-project.conf`:
+then in `/etc/systemd/resolved.conf.d/my-project.conf`, and restart dnsmasq
+then systemd-resolved:
 
     [Resolve]
     DNS=127.0.0.1:5354
     Domains=~my-project
 
-and restart dnsmasq, then systemd-resolved.
+In `~/.config/mise/config.toml`, only if the defaults in `mise.toml` do not
+suit you, plus `NODE_EXTRA_CA_CERTS` with the absolute path of Caddy's
+`root.crt` for Node (the demo needs it):
 
-## 2. In the project
+    [env]
+    CADDYFILE = "/etc/caddy/Caddyfile"
+    CADDY_ADMIN = "unix//run/caddy/admin.sock"
+    CADDY_SITES_DIR = "/etc/caddy/sites"           # writable by you
+
+- On macOS (Homebrew) the Caddyfile usually is `$(brew --prefix)/etc/Caddyfile`.
+- `wt` runs `caddy reload` from the Caddyfile, which **replaces the whole
+  active config**. Do not use this kit as is if you add routes through the JSON
+  API or start Caddy with `--resume`.
+- `{$VARIABLES}` in your Caddyfile must exist in your shell.
+- `my-project` is just a local suffix, not a reserved name. Type `https://` in
+  the browser, or the address may be taken for a search; the browser's secure
+  DNS (DoH) can bypass local resolution.
+
+## Install, once per project
 
 Copy `mise.toml`, `bin/`, `AGENTS.md` and the `.gitignore` line to the root of
-your project (plus `dev/` for the demo). Merge with the existing files.
+your project (plus `dev/` for the demo), merging with what you have. Then
+**commit, and run `mise trust` and `wt setup` in the main checkout.**
 
-**All the configuration is in `mise.toml`**; `bin/wt` holds only the logic.
-What to adapt: `project` and `namespace` (same value), the domains, the
-daemons, `caddy:routes`, `app:setup` and `app:teardown`.
+Everything is configured in `mise.toml`; `bin/wt` holds only the logic. Adapt
+`project` and `namespace` (same value), the domains, the daemons, `app:setup`
+and `app:teardown`. To add an application: its `_DOMAIN` / `_URL`, its daemon,
+its block in `caddy:routes`, and a `-u NAME_PORT` in every application's
+command.
 
 `bin/wt` writes no name of your project: the four hooks it calls are named by
-variables in `mise.toml`, which you can point at your own tasks.
+variables in `mise.toml`, which you can point at your own tasks. A missing one
+stops `wt`, which prints the `[env]` block to copy.
 
 | variable | value here | role |
 | --- | --- | --- |
@@ -96,94 +135,48 @@ variables in `mise.toml`, which you can point at your own tasks.
 | `WT_ROUTES` | `caddy:routes` | this worktree's Caddy blocks; `wt setup` extracts the URLs it prints from them |
 | `WT_DAEMONS` | `apps` | daemon group each worktree starts (without Postgres) |
 
-A missing variable stops `wt`, which prints the missing names and the `[env]`
-block to copy. A project with no database therefore keeps `bin/wt` as is: it
-drops `[daemons.postgres]`, the `db:*` tasks and the matching `depends`.
+A project with no database keeps `bin/wt` as is: drop `[daemons.postgres]`, the
+`db:*` tasks and the matching `depends`.
 
-To add an application: its `_DOMAIN` / `_URL`, its daemon, its block in
-`caddy:routes`, and a `-u NAME_PORT` in every application's command.
-
-**Commit before creating worktrees**, then:
-
-    mise trust
-    wt setup                                     # main checkout
-    wt create feat/login                         # new branch from HEAD
-    wt create fix/bug --from origin/main         # from a branch, a tag or a commit
-    wt ls
-    wt rm feat/login                             # runs app:teardown; keeps the git branch
-
-### Bare clone (optional)
-For a new clone, `wt clone` puts the repository in `.bare` and the main
-checkout in a subdirectory, instead of a regular clone:
-
-    path/to/bin/wt clone <repo url> [dir]   # outside any repository
-    cd <dir>/<default branch>
-    mise trust && mise exec -- wt setup
-
-`wt clone` reads no project configuration: any copy of `bin/wt` can clone any
-repository, whether it uses this kit or not. So you can keep a copy outside any
-project (`~/.local/bin/wt`, for instance) and use only `wt clone`; the other
-commands do need `mise.toml` and run inside the project.
-
-The directory must be empty or must not exist. The `remote.origin.fetch`
-refspec is set so that `git fetch` sees every branch on the server. Worktrees
-created afterwards by `wt create` go, as with a regular clone, into
-`<main checkout>.worktrees/`.
-
-mise adds `bin/` to the project's `PATH`: `wt` is available if mise is active
-in your shell (`mise activate`). Otherwise: `mise exec -- wt ...`.
-
-`wt create` refuses a branch that already exists (locally or on `origin`, as of
-the last `git fetch`). The `--from` reference must contain `bin/wt`; it is not
-tracked as upstream. To work with an agent, start it in the directory printed
-by `wt create`.
-
-To reopen a branch kept after `wt rm`, from the main checkout:
-
-    git worktree add ../<project>.worktrees/<dir> <branch>
-    cd ../<project>.worktrees/<dir>
-    mise trust
-    mise exec -- wt setup
-
-After a machine restart: `wt setup` in each worktree.
-
-Every project has **its own Postgres instance**, declared in its `mise.toml`
-(`[daemons.postgres]`). Only the main checkout starts it; its data belongs to
-it. The worktrees create their databases there. Give each project a different
-`port`. `mise daemons stop` in the main checkout also stops Postgres, hence
-access to every worktree's database. To start it again: `mise run db:start`.
-`mise daemons start apps` alone does not start Postgres: `wt setup` does. A
-`database ... does not exist` message may show up while Postgres starts, before
-the database is created. Do not use `mise daemons start` without an argument in
-a worktree: run `mise daemons start apps`.
-
-The database is named after the branch: `feat/login` gives `feat_login`. Beyond
-63 characters the name is truncated with a hash. The branches `postgres`,
-`template0` and `template1` are refused.
-
-## 3. On the application side
+## On the application side
 - Listen on 127.0.0.1, port `PORT`. No application receives another's port: to
-  reach them, use `FRONT_URL` / `API_URL` (with Vite, expose them under a
-  `VITE_...` name).
-- Vite proxy to the API: `target: process.env.API_URL`, `changeOrigin: true`.
-- Database: `$DATABASE_URL`.
-- CORS: allow exactly `$FRONT_URL`.
-- Cookies: no `Domain=.my-project`, otherwise they are shared across branches.
+  reach them use `FRONT_URL` / `API_URL` (with Vite, expose them under a
+  `VITE_...` name). Vite proxy: `target: process.env.API_URL`,
+  `changeOrigin: true`.
+- Database: `$DATABASE_URL`. CORS: allow exactly `$FRONT_URL`.
+- Cookies: no `Domain=.my-project`, or they are shared across branches.
 - Vite: `server.allowedHosts: ['.my-project']`. If HMR fails:
   `server.hmr: { protocol: 'wss', clientPort: 443 }`.
 - `.env` and other git-ignored files are not copied into the worktrees.
+- Port separation applies to the daemons' environment. mise tasks and an
+  agent's shell always see every variable.
 
-Port separation applies to the daemons' environment. mise tasks and an agent's
-shell always see every variable.
+## Postgres
+One instance per project, declared in its `mise.toml` (`[daemons.postgres]`),
+started by the main checkout only, on a `port` you must make unique per
+project. Worktrees create their databases there; the database is named after
+the branch (`feat/login` -> `feat_login`), and `postgres`, `template0` and
+`template1` are refused.
+
+- `mise daemons stop` in the main checkout also stops Postgres, hence every
+  worktree's database. Start it again with `mise run db:start`.
+- `mise daemons start apps` alone does not start Postgres — `wt setup` does.
+  Never run `mise daemons start` without an argument in a worktree.
+- `database ... does not exist` while Postgres starts is expected.
 
 ## Limits
-- The namespace is unique per machine: a second clone of the same project, or an
-  old directory still registered, conflicts (`pitchfork config list`).
+- The namespace is unique per machine: a second clone of the same project, or
+  an old directory still registered, conflicts (`pitchfork config list`).
 - Code, ports and databases are isolated. **This is not a sandbox**: the agents
   share your account and the Postgres superuser.
 - Redis, queues, file storage outside the repo: to be isolated separately.
 - Ports are assigned among 511 slots: a rare collision is possible.
 - Domains and database follow the current branch: do not switch branches in a
-  configured checkout. The old route and the old database would stay in place.
+  configured checkout, the old route and database would stay in place.
+- Beyond 63 characters a branch name is truncated: two branches sharing their
+  first 63 characters collide, and the second one refuses to start.
 - `wt rm` runs `mise daemons prune`, which also cleans up the state of other
   projects whose directory was deleted.
+- pitchfork has its own proxy, but its names are
+  `<daemon>.<worktree>.<project>`; routing goes through Caddy instead, which
+  already owns 443. Do not enable the pitchfork proxy for this project.
