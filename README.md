@@ -1,13 +1,15 @@
 # wt — one worktree per agent
 
-One git worktree per branch, each with its own URLs, ports and database:
+One git worktree per branch, each with its own resources — URLs, ports,
+database — so several agents work in parallel without colliding.
 
-    https://<branch>.<app>.my-project.test
-
-    browser -> dnsmasq (*.my-project.test = 127.0.0.1)
-            -> Caddy :443 (internal TLS) -> 127.0.0.1:<worktree port>
-    mise + pitchfork: each worktree's daemons
-    1 Postgres instance per project: 1 database per worktree
+`bin/wt` is **a single bash script, tool-agnostic and stateless**. It does the
+git plumbing (clone, create, remove, list) and nothing else: everything
+project-specific is a **shell command read from an environment variable**. It
+writes no config, state or lock file of its own, needs no runtime beyond git
+and bash, and knows nothing of your stack. The example in this repo is built
+with mise, Caddy and Postgres; `make`, `npm run`, `docker compose`, direnv or a
+script of your own work the same.
 
 ## Commands
 
@@ -18,8 +20,7 @@ One git worktree per branch, each with its own URLs, ports and database:
     wt rm <branch> [--force]                remove worktree + its resources
     wt help
 
-`wt` is on the `PATH` inside the project (via mise). Outside an activated
-shell: `mise exec -- wt ...`.
+Call it as `bin/wt` from the checkout, or put it on your `PATH`.
 
 ### wt clone <url> [dir]
 Optional, and the only command that runs outside a repository: it replaces
@@ -27,8 +28,8 @@ Optional, and the only command that runs outside a repository: it replaces
 `<dir>/<default branch>`, and later worktrees to
 `<main checkout>.worktrees/`. The directory must be empty or must not exist.
 
-Reads no project configuration, so any copy of `bin/wt` can clone any
-repository — keep one at `~/.local/bin/wt` if you like.
+Reads no variable at all, so any copy of `bin/wt` can clone any repository —
+keep one at `~/.local/bin/wt` if you like.
 
 ### wt setup
 Run in a checkout: runs `WT_SETUP`, which is what makes the worktree answer
@@ -46,17 +47,63 @@ Refuses a branch that already exists, locally or on `origin` as of the last
 tracked as upstream.
 
 ### wt rm <branch> [--force]
-Runs `WT_TEARDOWN` (which stops the processes and drops the database), removes
-the worktree, then `WT_PRUNE` (which frees the ports and drops the route). A
-failing `WT_TEARDOWN` aborts the removal: the worktree stays, with its
-resources; a failing `WT_PRUNE` only prints the command to run by hand, the
-worktree is already gone. **Keeps the git branch.** Refuses the main checkout,
-and refuses to run with uncommitted changes, unless `--force`. To reopen the branch later:
+Runs `WT_TEARDOWN`, removes the worktree, then `WT_PRUNE`. A failing
+`WT_TEARDOWN` aborts the removal: the worktree stays, with its resources; a
+failing `WT_PRUNE` only prints the command to run by hand, the worktree is
+already gone. **Keeps the git branch.** Refuses the main checkout, and refuses
+to run with uncommitted changes, unless `--force`. To reopen the branch later:
 
     git worktree add ../<project>.worktrees/<dir> <branch>
     cd ../<project>.worktrees/<dir>
-    mise trust
-    mise exec -- wt setup
+    bin/wt setup          # with this worktree's environment loaded
+
+## The two hooks
+
+Export them however your project loads its environment (mise, direnv, a `.env`
+file, your shell). Each is a shell command, so `&&`, pipes and variables are
+fine. A missing one stops `wt`, which prints an example block to copy.
+
+| variable | role |
+| --- | --- |
+| `WT_SETUP` | everything that makes this worktree answer: dependencies, migrations, resources outside the repo, processes, routes. Ends by printing its URLs, which is all `wt setup` and `wt create` show |
+| `WT_TEARDOWN` | undoes all of it; called by `wt rm` |
+
+Two hooks, because `wt` has exactly two moments: a worktree starts existing, a
+worktree stops existing. It never ran "prepare" without "start", nor "stop"
+without "destroy", so splitting them only moved your `&&` into `wt`. Sequence,
+ordering and error tolerance are the project's business.
+
+Two optional variables:
+
+| variable | role |
+| --- | --- |
+| `WT_EXEC` | prefix that runs `bin/wt` with a *target* worktree's environment (`wt create`, `wt rm`). Empty: `wt` is run as is, which assumes the environment follows the directory (direnv, a shell hook) |
+| `WT_PRUNE` | runs in the main checkout **after** the worktree is gone: frees its ports, drops its route, whatever only makes sense once it is removed |
+
+## Use it in your project
+
+Copy `bin/wt`, export the two hooks, and that is the whole contract:
+
+    WT_SETUP="make dev-up"       # or npm run, docker compose up -d, ./script
+    WT_TEARDOWN="make dev-down"
+
+What those commands isolate per worktree — a port, a URL, a database, a
+container — is yours to decide, and is where the real work lives. The rest of
+this README is one complete answer, the one this repo ships.
+
+---
+
+# The example in this repo: mise + Caddy + Postgres
+
+    https://<branch>.<app>.my-project.test
+
+    browser -> dnsmasq (*.my-project.test = 127.0.0.1)
+            -> Caddy :443 (internal TLS) -> 127.0.0.1:<worktree port>
+    mise + pitchfork: each worktree's daemons
+    1 Postgres instance per project: 1 database per worktree
+
+Here `wt` is on the `PATH` inside the project (via mise). Outside an activated
+shell: `mise exec -- wt ...`.
 
 ## Install, once per machine
 
@@ -125,37 +172,21 @@ your project (plus `dev/` for the demo), merging with what you have. Then
 
 Everything is configured in `mise.toml`; `bin/wt` holds only the logic. Adapt
 `project` and `namespace` (same value, no dot: they name the pitchfork
-namespace), `domain` (the URL suffix), the daemons,
-`app:setup` and `app:teardown`. To add an application: its `_DOMAIN` / `_URL`, its daemon,
-its block in `caddy:routes`, and a `-u NAME_PORT` in every application's
-command.
+namespace), `domain` (the URL suffix), the daemons, `app:setup` and
+`app:teardown`. To add an application: its `_DOMAIN` / `_URL`, its daemon, its
+block in `caddy:routes`, and a `-u NAME_PORT` in every application's command.
 
-`bin/wt` mentions neither your project nor mise: every project-specific action
-is a **shell command** read from an environment variable. Here they are mise
-tasks, but `make`, `npm run`, `docker compose` or a script of your own work the
-same. A missing one stops `wt`, which prints the `[env]` block to copy.
+Here the four variables are mise tasks:
 
-| variable | value here | role |
-| --- | --- | --- |
-| `WT_SETUP` | `mise run app:setup` | everything that makes this worktree answer: dependencies, migrations, resources outside the repo (here `db:create`), processes, routes. Ends by printing its URLs, which is all `wt setup` and `wt create` show |
-| `WT_TEARDOWN` | `mise run app:teardown` | undoes all of it (here `daemons stop` then `db:drop`); called by `wt rm` |
+| variable | value here |
+| --- | --- |
+| `WT_SETUP` | `mise run app:setup` — `db:create`, dependencies, `daemons start apps`, `caddy:reload`, then prints the URLs |
+| `WT_TEARDOWN` | `mise run app:teardown` — `daemons stop` (failure tolerated: nothing may ever have started), then `db:drop` |
+| `WT_EXEC` | `mise trust --quiet && mise exec --` |
+| `WT_PRUNE` | `mise --yes daemons prune; mise run caddy:reload` |
 
-Two optional variables:
-
-| variable | value here | role |
-| --- | --- | --- |
-| `WT_EXEC` | `mise trust --quiet && mise exec --` | prefix that runs `bin/wt` with a *target* worktree's environment (`wt create`, `wt rm`). Empty: `wt` is run as is, which assumes the environment follows the directory (direnv, a shell hook) |
-| `WT_PRUNE` | `mise --yes daemons prune; mise run caddy:reload` | runs in the main checkout **after** the worktree is gone: frees its ports and drops its route |
-
-Two hooks, because `wt` has exactly two moments: a worktree starts existing, a
-worktree stops existing. It never ran "prepare" without "start", nor "stop"
-without "destroy", so splitting them only moved your `&&` into `wt`. Sequence,
-ordering and error tolerance are the project's business — here `app:teardown`
-keeps going when `daemons stop` fails, because nothing may ever have started.
-
-`bin/wt` writes nothing of its own either — no config file, no state file, no
-lock — and reads no project variable: `APP_BRANCH`, `DATABASE_URL` and the rest
-exist for your applications and your hooks, not for `wt`.
+`APP_BRANCH`, `DATABASE_URL`, `FRONT_URL` and the rest are also in `mise.toml`,
+for the applications and the hooks — `wt` never reads them.
 
 ### Routes without a file
 
@@ -220,11 +251,11 @@ the branch (`feat/login` -> `feat_login`), and `postgres`, `template0` and
 - Domains and database follow the current branch: do not switch branches in a
   configured checkout, the old route and database would stay in place.
 - Two branches whose slug collides (truncation past 63 characters, or a
-  difference `slugify` erases) share a domain and a database. `wt` no longer
-  reserves the name — there is no file left to reserve it with — so the guards
-  are elsewhere: `caddy:reload` refuses a config with two identical site
-  addresses, so the second `wt setup` fails loudly, and `db:drop` refuses to
-  drop a database another worktree still resolves to.
+  difference `slugify` erases) share a domain and a database. `wt` holds no
+  state, so it reserves no name: the guards are in the tasks. `caddy:reload`
+  refuses a config with two identical site addresses, so the second `wt setup`
+  fails loudly, and `db:drop` refuses to drop a database another worktree still
+  resolves to.
 - `wt rm` runs `WT_PRUNE` (`mise daemons prune`), which also cleans up the
   state of other projects whose directory was deleted.
 - pitchfork has its own proxy, but its names are
