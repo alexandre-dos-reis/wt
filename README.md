@@ -33,7 +33,8 @@ repository — keep one at `~/.local/bin/wt` if you like.
 ### wt setup
 Run in a checkout: runs `WT_SETUP`, which is what makes the worktree answer
 and prints its URLs. Run it in the main checkout first, in each worktree after
-a machine restart, and again after a failed setup.
+a machine restart, and again after a failed setup. Works from a subdirectory
+(the hook always runs at the repo root); refuses a detached HEAD.
 
 ### wt create <branch> [--from <ref>]
 Creates the branch (default from `HEAD`), its worktree in
@@ -48,8 +49,9 @@ tracked as upstream.
 Runs `WT_TEARDOWN` (which stops the processes and drops the database), removes
 the worktree, then `WT_PRUNE` (which frees the ports and drops the route). A
 failing `WT_TEARDOWN` aborts the removal: the worktree stays, with its
-resources. **Keeps the git branch.** Refuses to run with
-uncommitted changes, unless `--force`. To reopen the branch later:
+resources; a failing `WT_PRUNE` only prints the command to run by hand, the
+worktree is already gone. **Keeps the git branch.** Refuses the main checkout,
+and refuses to run with uncommitted changes, unless `--force`. To reopen the branch later:
 
     git worktree add ../<project>.worktrees/<dir> <branch>
     cd ../<project>.worktrees/<dir>
