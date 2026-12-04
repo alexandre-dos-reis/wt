@@ -1,11 +1,8 @@
 name: wt
 version: 0.1.0
 help: |-
-  Worktree logic. Tool-agnostic and stateless: it writes nothing of its own,
-  and every project-specific action is a shell command read from an environment
-  variable (WT_HOOK_SETUP, WT_HOOK_TEARDOWN, WT_HOOK_PRUNE, WT_EXEC). All of
-  them are optional: with none, wt is plain git plumbing. It is a single
-  command on your PATH, driving any project that exports the hooks.
+  Opinionated git worktrees: a bare repo, one flat directory per branch.
+  Stateless, no config. Setting a worktree up is your project's job.
   See the README.
 
 commands:
@@ -21,7 +18,7 @@ commands:
           options: [directories]
 
   - name: checkout
-    help: Branch and worktree, then its setup
+    help: Branch and its worktree; prints the directory
     args:
       - name: branch
         help: Branch to check out, or to create with -b
@@ -43,11 +40,8 @@ commands:
             - git branch --format='%(refname:short)'
             - git tag
 
-  - name: setup
-    help: Start the current checkout
-
   - name: rm
-    help: Removes the worktree AND its resources
+    help: Removes the worktree, keeps the branch
     args:
       - name: branch
         help: Branch whose worktree to remove
@@ -63,6 +57,3 @@ commands:
   - name: ls
     help: List the worktrees
 
-  - name: remove-inside
-    help: Runs WT_HOOK_TEARDOWN in the current worktree (used by wt rm)
-    private: true

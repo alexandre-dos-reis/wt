@@ -10,19 +10,19 @@ _wt_cmd_0 () {
 }
 
 _wt_cmd_1 () {
-    git branch --format='%(refname:short)'; git branch -r --format='%(refname:lstrip=3)' | grep -v '^HEAD$'
-}
-
-_wt_cmd_2 () {
-    git branch --format='%(refname:short)'; git tag
-}
-
-_wt_cmd_3 () {
     git worktree list --porcelain | sed -n 's|^branch refs/heads/||p'
 }
 
-_wt_cmd_4 () {
+_wt_cmd_2 () {
     compgen -A directory -- "$1"
+}
+
+_wt_cmd_3 () {
+    git branch --format='%(refname:short)'; git branch -r --format='%(refname:lstrip=3)' | grep -v '^HEAD$'
+}
+
+_wt_cmd_4 () {
+    git branch --format='%(refname:short)'; git tag
 }
 
 _wt () {
@@ -34,37 +34,37 @@ _wt () {
     local words cword
     _get_comp_words_by_ref -n "$COMP_WORDBREAKS" words cword
 
-    local -a literals=("--new-branch" "checkout" "--force" "--help" "--from" "setup" "clone" "rm" "ls" "-h" "-b")
+    local -a literals=("--new-branch" "checkout" "--force" "--help" "--from" "clone" "rm" "ls" "-h" "-b")
     local -A literal_transitions=()
-    literal_transitions[0]="([1]=2 [5]=3 [6]=1 [7]=4 [8]=3)"
-    literal_transitions[1]="([3]=7 [9]=8)"
-    literal_transitions[2]="([0]=12 [3]=10 [4]=14 [9]=11 [10]=13)"
-    literal_transitions[3]="([3]=5 [9]=6)"
-    literal_transitions[4]="([2]=18 [3]=16 [9]=17)"
-    literal_transitions[5]="([9]=6)"
-    literal_transitions[7]="([9]=8)"
-    literal_transitions[10]="([9]=11)"
-    literal_transitions[12]="([3]=10 [4]=14 [9]=11 [10]=13)"
-    literal_transitions[13]="([3]=10 [4]=14 [9]=11)"
-    literal_transitions[15]="([3]=10 [9]=11)"
-    literal_transitions[16]="([9]=17)"
-    literal_transitions[18]="([3]=16 [9]=17)"
+    literal_transitions[0]="([1]=2 [5]=1 [6]=3 [7]=4)"
+    literal_transitions[1]="([3]=5 [8]=6)"
+    literal_transitions[2]="([0]=14 [3]=12 [4]=16 [8]=13 [9]=15)"
+    literal_transitions[3]="([2]=10 [3]=8 [8]=9)"
+    literal_transitions[4]="([3]=18 [8]=11)"
+    literal_transitions[5]="([8]=6)"
+    literal_transitions[8]="([8]=9)"
+    literal_transitions[10]="([3]=8 [8]=9)"
+    literal_transitions[12]="([8]=13)"
+    literal_transitions[14]="([3]=12 [4]=16 [8]=13 [9]=15)"
+    literal_transitions[15]="([3]=12 [4]=16 [8]=13)"
+    literal_transitions[17]="([3]=12 [8]=13)"
+    literal_transitions[18]="([8]=11)"
     local -A command_transitions=()
-    command_transitions[1]="([0]=9)"
-    command_transitions[2]="([1]=6)"
-    command_transitions[4]="([3]=6)"
-    command_transitions[7]="([0]=9)"
-    command_transitions[8]="([0]=9)"
-    command_transitions[9]="([4]=6)"
-    command_transitions[10]="([1]=6)"
-    command_transitions[11]="([1]=6)"
-    command_transitions[12]="([1]=6)"
-    command_transitions[13]="([1]=6)"
-    command_transitions[14]="([2]=15)"
-    command_transitions[15]="([1]=6)"
-    command_transitions[16]="([3]=6)"
-    command_transitions[17]="([3]=6)"
-    command_transitions[18]="([3]=6)"
+    command_transitions[1]="([0]=7)"
+    command_transitions[2]="([3]=11)"
+    command_transitions[3]="([1]=11)"
+    command_transitions[5]="([0]=7)"
+    command_transitions[6]="([0]=7)"
+    command_transitions[7]="([2]=11)"
+    command_transitions[8]="([1]=11)"
+    command_transitions[9]="([1]=11)"
+    command_transitions[10]="([1]=11)"
+    command_transitions[12]="([3]=11)"
+    command_transitions[13]="([3]=11)"
+    command_transitions[14]="([3]=11)"
+    command_transitions[15]="([3]=11)"
+    command_transitions[16]="([4]=17)"
+    command_transitions[17]="([3]=11)"
 
     local state=0
     local word_index=1
@@ -119,8 +119,8 @@ _wt () {
         return 1
     done
 
-    local -A literal_transitions_level_0=([0]="1 5 6 7 8" [1]="3 9" [2]="0 3 4 9 10" [3]="3 9" [4]="2 3 9" [5]="9" [7]="9" [10]="9" [12]="3 4 9 10" [13]="3 4 9" [15]="3 9" [16]="9" [18]="3 9")
-    local -A commands_level_0=([1]="0" [2]="1" [4]="3" [7]="0" [8]="0" [9]="4" [10]="1" [11]="1" [12]="1" [13]="1" [14]="2" [15]="1" [16]="3" [17]="3" [18]="3")
+    local -A literal_transitions_level_0=([0]="1 5 6 7" [1]="3 8" [2]="0 3 4 8 9" [3]="2 3 8" [4]="3 8" [5]="8" [8]="8" [10]="3 8" [12]="8" [14]="3 4 8 9" [15]="3 4 8" [17]="3 8" [18]="8")
+    local -A commands_level_0=([1]="0" [2]="3" [3]="1" [5]="0" [6]="0" [7]="2" [8]="1" [9]="1" [10]="1" [12]="3" [13]="3" [14]="3" [15]="3" [16]="4" [17]="3")
     local max_fallback_level=0
 
     local ignore_case=$(bind -v | while read -r _ var value; do [[ $var = completion-ignore-case ]] && echo $value; done)

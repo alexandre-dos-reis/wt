@@ -1,8 +1,7 @@
 # generated from src/bashly.yml by scripts/bashly-to-usage.ts -- do not edit
 wt (clone "bare repo + main checkout" [--help "Show this help"] [-h "Show this help"] <CLONE-URL> [<DIRECTORY>]
-   | checkout "Branch and worktree, then its setup" [--new-branch "Create the branch instead of checking it out"] [-b "Create the branch instead of checking it out"] [--from "Reference to branch from, with -b (default: HEAD)" <CHECKOUT-REF>] [--help "Show this help"] [-h "Show this help"] <CHECKOUT-BRANCH>
-   | setup "Start the current checkout" [--help "Show this help"] [-h "Show this help"]
-   | rm "Removes the worktree AND its resources" [--force "Remove even with uncommitted changes"] [--help "Show this help"] [-h "Show this help"] <RM-BRANCH>
+   | checkout "Branch and its worktree; prints the directory" [--new-branch "Create the branch instead of checking it out"] [-b "Create the branch instead of checking it out"] [--from "Reference to branch from, with -b (default: HEAD)" <CHECKOUT-REF>] [--help "Show this help"] [-h "Show this help"] <CHECKOUT-BRANCH>
+   | rm "Removes the worktree, keeps the branch" [--force "Remove even with uncommitted changes"] [--help "Show this help"] [-h "Show this help"] <RM-BRANCH>
    | ls "List the worktrees" [--help "Show this help"] [-h "Show this help"]
    );
 <CLONE-URL> ::= {{{ true }}};

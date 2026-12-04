@@ -35,15 +35,6 @@ DATABASE_URL = "postgresql://postgres@127.0.0.1:{{ env.PGPORT }}/{{ vars.db }}" 
 # when the project was cloned with `wt clone`)
 MAIN_DIR = '''{{ exec(command="git worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} /^HEAD /{print p; exit}'") | trim }}'''
 
-# What ./wt runs in this project: shell commands, so wt itself knows nothing
-# about mise. Another project could point these at make, npm or a script.
-WT_HOOK_SETUP = "mise run app:setup"          # makes this worktree answer
-WT_HOOK_TEARDOWN = "mise run app:teardown"    # undoes it (wt rm)
-# runs a command with a worktree's own environment (wt checkout, wt rm)
-WT_EXEC = "mise trust --quiet && mise exec --"
-# in the main checkout, after a removal: frees the ports, then drops the route
-WT_HOOK_PRUNE = "mise --yes daemons prune; mise run caddy:reload"
-
 # Machine: defaults, overridable in ~/.config/mise/config.toml
 CADDYFILE = "{{ env.CADDYFILE | default(value='/etc/caddy/Caddyfile') }}"
 CADDY_ADMIN = "{{ env.CADDY_ADMIN | default(value='unix//run/caddy/admin.sock') }}"
@@ -155,10 +146,9 @@ mise -C "$MAIN_DIR" exec -- psql "${DATABASE_URL%/*}/postgres" -v ON_ERROR_STOP=
   -c "DROP DATABASE IF EXISTS \"$PGDATABASE\" WITH (FORCE)"
 '''
 
-# The two hooks ./wt calls. Everything this worktree needs, in order: the
-# resources outside the repo, the dependencies, the processes, then the routes
-# (which need the ports the daemons just got). Ends with the URLs, which is all
-# `wt setup` and `wt checkout` print.
+# Everything this worktree needs, in order: the resources outside the repo, the
+# dependencies, the processes, then the routes (which need the ports the
+# daemons just got). Ends with the URLs. Run it again after a restart.
 [tasks."app:setup"]
 depends = ["db:create"]
 run = '''
@@ -173,4 +163,41 @@ run = '''
 mise daemons stop || true   # nothing ever started: must not block wt rm
 mise run db:drop
 echo 'add here the teardown of your other resources'
+'''
+
+# wt only handles the worktrees: these two wrap it with this project's setup
+# and teardown, each run with the target worktree's own environment.
+[tasks."wt:checkout"]
+description = "wt checkout, then app:setup in that worktree"
+usage = '''
+arg "<branch>"
+flag "-b --new-branch" help="Create the branch"
+flag "--from <ref>" help="Reference to branch from, with -b"
+'''
+run = '''
+set -eu
+dir=$(wt checkout ${usage_new_branch:+-b} ${usage_from:+--from "$usage_from"} "$usage_branch")
+mise trust --quiet "$dir"
+mise -C "$dir" run app:setup
+echo "directory: $dir"
+'''
+
+[tasks."wt:rm"]
+description = "app:teardown in that worktree, then wt rm, then free its ports and route"
+usage = '''
+arg "<branch>"
+flag "--force" help="Remove even with uncommitted changes"
+'''
+run = '''
+set -eu
+dir=$(git worktree list --porcelain | awk -v b="branch refs/heads/$usage_branch" \
+  '/^worktree /{p=substr($0,10)} $0==b{print p}')
+[ -n "$dir" ] || { echo "no worktree for $usage_branch" >&2; exit 1; }
+# wt rm checks these too, but only after the teardown has dropped the database
+[ "$dir" != "$MAIN_DIR" ] || { echo "refusing to remove the main checkout" >&2; exit 1; }
+[ -n "${usage_force:-}" ] || [ -z "$(git -C "$dir" status --porcelain)" ] \
+  || { echo "uncommitted changes in $dir (--force to lose them)" >&2; exit 1; }
+mise -C "$dir" run app:teardown   # a failure stops here: the worktree stays
+wt rm ${usage_force:+--force} "$usage_branch"
+mise --yes daemons prune; mise run caddy:reload
 '''

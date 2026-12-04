@@ -5,19 +5,19 @@ function _wt_cmd_0
 end
 
 function _wt_cmd_1
-    git branch --format='%(refname:short)'; git branch -r --format='%(refname:lstrip=3)' | grep -v '^HEAD$'
-end
-
-function _wt_cmd_2
-    git branch --format='%(refname:short)'; git tag
-end
-
-function _wt_cmd_3
     git worktree list --porcelain | sed -n 's|^branch refs/heads/||p'
 end
 
-function _wt_cmd_4
+function _wt_cmd_2
     __fish_complete_directories "$argv[1]"
+end
+
+function _wt_cmd_3
+    git branch --format='%(refname:short)'; git branch -r --format='%(refname:lstrip=3)' | grep -v '^HEAD$'
+end
+
+function _wt_cmd_4
+    git branch --format='%(refname:short)'; git tag
 end
 
 function __complgen_match
@@ -99,39 +99,38 @@ function _wt
 
     set descrs
     set descr_literal_ids
-    set literals "--new-branch" "checkout" "--force" "--help" "--from" "setup" "clone" "rm" "ls" "-h" "-b"
+    set literals "--new-branch" "checkout" "--force" "--help" "--from" "clone" "rm" "ls" "-h" "-b"
     set descrs[1] "Create the branch instead of checking it out"
-    set descrs[2] "Branch and worktree, then its setup"
+    set descrs[2] "Branch and its worktree; prints the directory"
     set descrs[3] "Remove even with uncommitted changes"
     set descrs[4] "Show this help"
     set descrs[5] "Reference to branch from, with -b (default: HEAD)"
-    set descrs[6] "Start the current checkout"
-    set descrs[7] "bare repo + main checkout"
-    set descrs[8] "Removes the worktree AND its resources"
-    set descrs[9] "List the worktrees"
-    set descr_literal_ids 1 2 3 4 5 6 7 8 9 10 11
-    set descr_ids 1 2 3 4 5 6 7 8 9 4 1
+    set descrs[6] "bare repo + main checkout"
+    set descrs[7] "Removes the worktree, keeps the branch"
+    set descrs[8] "List the worktrees"
+    set descr_literal_ids 1 2 3 4 5 6 7 8 9 10
+    set descr_ids 1 2 3 4 5 6 7 8 4 1
     set literal_transitions_inputs
     set command_transitions
     set star_transitions_from
     set star_transitions_to
-    set literal_transitions_inputs "2 6 7 8 9" "4 10" "1 4 5 10 11" "4 10" "3 4 10" "10" "" "10" "" "" "10" "" "4 5 10 11" "4 5 10" "" "4 10" "10" "" "4 10"
-    set literal_transitions_tos "3 4 2 5 4" "8 9" "13 11 15 12 14" "6 7" "19 17 18" "7" "" "9" "" "" "12" "" "11 15 12 14" "11 15 12" "" "11 12" "18" "" "17 18"
-    set command_transitions[2] "0,10"
-    set command_transitions[3] "1,7"
-    set command_transitions[5] "3,7"
-    set command_transitions[8] "0,10"
-    set command_transitions[9] "0,10"
-    set command_transitions[10] "4,7"
-    set command_transitions[11] "1,7"
-    set command_transitions[12] "1,7"
-    set command_transitions[13] "1,7"
-    set command_transitions[14] "1,7"
-    set command_transitions[15] "2,16"
-    set command_transitions[16] "1,7"
-    set command_transitions[17] "3,7"
-    set command_transitions[18] "3,7"
-    set command_transitions[19] "3,7"
+    set literal_transitions_inputs "2 6 7 8" "4 9" "1 4 5 9 10" "3 4 9" "4 9" "9" "" "" "9" "" "4 9" "" "9" "" "4 5 9 10" "4 5 9" "" "4 9" "9"
+    set literal_transitions_tos "3 2 4 5" "6 7" "15 13 17 14 16" "11 9 10" "19 12" "7" "" "" "10" "" "9 10" "" "14" "" "13 17 14 16" "13 17 14" "" "13 14" "12"
+    set command_transitions[2] "0,8"
+    set command_transitions[3] "3,12"
+    set command_transitions[4] "1,12"
+    set command_transitions[6] "0,8"
+    set command_transitions[7] "0,8"
+    set command_transitions[8] "2,12"
+    set command_transitions[9] "1,12"
+    set command_transitions[10] "1,12"
+    set command_transitions[11] "1,12"
+    set command_transitions[13] "3,12"
+    set command_transitions[14] "3,12"
+    set command_transitions[15] "3,12"
+    set command_transitions[16] "3,12"
+    set command_transitions[17] "4,18"
+    set command_transitions[18] "3,12"
 
     set state 1
     set word_index 2
@@ -205,10 +204,10 @@ function _wt
         return 1
     end
 
-    set literal_froms_level_0 1 2 3 4 5 6 8 11 13 14 16 17 19
-    set literal_inputs_level_0 "2 6 7 8 9" "4 10" "1 4 5 10 11" "4 10" "3 4 10" "10" "10" "10" "4 5 10 11" "4 5 10" "4 10" "10" "4 10"
-    set command_froms_level_0 2 3 5 8 9 10 11 12 13 14 15 16 17 18 19
-    set commands_level_0 "0" "1" "3" "0" "0" "4" "1" "1" "1" "1" "2" "1" "3" "3" "3"
+    set literal_froms_level_0 1 2 3 4 5 6 9 11 13 15 16 18 19
+    set literal_inputs_level_0 "2 6 7 8" "4 9" "1 4 5 9 10" "3 4 9" "4 9" "9" "9" "4 9" "9" "4 5 9 10" "4 5 9" "4 9" "9"
+    set command_froms_level_0 2 3 4 6 7 8 9 10 11 13 14 15 16 17 18
+    set commands_level_0 "0" "3" "1" "0" "0" "2" "1" "1" "1" "3" "3" "3" "3" "4" "3"
     set --global subword_max_fallback_level 0
 
     set fallback_level 0

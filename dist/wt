@@ -19,9 +19,9 @@ version_command() {
 wt_usage() {
   if [[ -n $long_usage ]]; then
     printf "wt\n\n"
-    printf "  Worktree logic. Tool-agnostic and stateless: it writes nothing of its own,\n  and every project-specific action is a shell command read from an environment\n  variable (WT_HOOK_SETUP, WT_HOOK_TEARDOWN, WT_HOOK_PRUNE, WT_EXEC). All of\n  them are optional: with none, wt is plain git plumbing. It is a single\n  command on your PATH, driving any project that exports the hooks.\n  See the README.\n\n"
+    printf "  Opinionated git worktrees: a bare repo, one flat directory per branch.\n  Stateless, no config. Setting a worktree up is your project's job.\n  See the README.\n\n"
   else
-    printf "wt - Worktree logic. Tool-agnostic and stateless: it writes nothing of its own,\n\n"
+    printf "wt - Opinionated git worktrees: a bare repo, one flat directory per branch.\n\n"
   fi
 
   printf "%s\n" "Usage:"
@@ -31,11 +31,10 @@ wt_usage() {
   echo
   # :command.usage_commands
   printf "%s\n" "Commands:"
-  printf "  %s   bare repo + main checkout\n" "clone        "
-  printf "  %s   Branch and worktree, then its setup\n" "checkout     "
-  printf "  %s   Start the current checkout\n" "setup        "
-  printf "  %s   Removes the worktree AND its resources\n" "rm           "
-  printf "  %s   List the worktrees\n" "ls           "
+  printf "  %s   bare repo + main checkout\n" "clone   "
+  printf "  %s   Branch and its worktree; prints the directory\n" "checkout"
+  printf "  %s   Removes the worktree, keeps the branch\n" "rm      "
+  printf "  %s   List the worktrees\n" "ls      "
   echo
 
   # :command.long_usage
@@ -91,7 +90,7 @@ wt_clone_usage() {
 
 # :command.usage
 wt_checkout_usage() {
-  printf "wt checkout - Branch and worktree, then its setup\n\n"
+  printf "wt checkout - Branch and its worktree; prints the directory\n\n"
 
   printf "%s\n" "Usage:"
   printf "  wt checkout BRANCH [OPTIONS]\n"
@@ -131,30 +130,8 @@ wt_checkout_usage() {
 }
 
 # :command.usage
-wt_setup_usage() {
-  printf "wt setup - Start the current checkout\n\n"
-
-  printf "%s\n" "Usage:"
-  printf "  wt setup\n"
-  printf "  wt setup --help | -h\n"
-  echo
-
-  # :command.long_usage
-  if [[ -n "$long_usage" ]]; then
-    # :command.usage_options
-    printf "%s\n" "Options:"
-
-    # :command.usage_fixed_flags
-    printf "  %s\n" "--help, -h"
-    printf "    Show this help\n"
-    echo
-
-  fi
-}
-
-# :command.usage
 wt_rm_usage() {
-  printf "wt rm - Removes the worktree AND its resources\n\n"
+  printf "wt rm - Removes the worktree, keeps the branch\n\n"
 
   printf "%s\n" "Usage:"
   printf "  wt rm BRANCH [OPTIONS]\n"
@@ -195,28 +172,6 @@ wt_ls_usage() {
   printf "%s\n" "Usage:"
   printf "  wt ls\n"
   printf "  wt ls --help | -h\n"
-  echo
-
-  # :command.long_usage
-  if [[ -n "$long_usage" ]]; then
-    # :command.usage_options
-    printf "%s\n" "Options:"
-
-    # :command.usage_fixed_flags
-    printf "  %s\n" "--help, -h"
-    printf "    Show this help\n"
-    echo
-
-  fi
-}
-
-# :command.usage
-wt_remove_inside_usage() {
-  printf "wt remove-inside - Runs WT_HOOK_TEARDOWN in the current worktree (used by wt rm)\n\n"
-
-  printf "%s\n" "Usage:"
-  printf "  wt remove-inside\n"
-  printf "  wt remove-inside --help | -h\n"
   echo
 
   # :command.long_usage
@@ -301,16 +256,6 @@ inspect_args() {
 # src/lib/helpers.sh
 die() { echo "error: $*" >&2; exit 1; }
 
-# Every hook is optional: a project may use wt as plain git plumbing, and a
-# setup with nothing to undo needs no teardown. wt says what it skipped rather
-# than refusing. The contract is documented in the README, not in an error.
-#
-# A hook is a shell command, not a program: it may use &&, pipes, variables.
-run_hook() { sh -c "${!1}"; }
-
-# runs a command with the environment of the current directory's worktree
-exec_in() { sh -c "${WT_EXEC:-} \"\$@\"" sh "$@"; }
-
 wt_path() {  # directory of the worktree holding branch $1
   git worktree list --porcelain | awk -v b="branch refs/heads/$1" \
     '/^worktree /{p=substr($0,10)} $0==b{print p}'
@@ -330,15 +275,6 @@ main_dir() {
   wt_path "$branch"
 }
 
-# sets a worktree up with ITS variables (wt comes from the PATH)
-# bashly’s generated entry point is already called start()
-start_worktree() {
-  # the directory is named even when the setup fails: it exists, and the hook
-  # can be retried in place with `wt setup`
-  ( cd "$1" && exec_in wt setup ) || die "setup failed in $1 (fix it, then: wt setup)"
-  echo "directory: $1"
-}
-
 # :command.command_functions
 # :command.function
 wt_clone_command() {
@@ -351,6 +287,7 @@ wt_clone_command() {
   [ -n "$dir" ] || die "no directory name in the url: $url"
   [ ! -e "$dir" ] || [ -z "$(ls -A "$dir")" ] || die "directory is not empty: $dir"
   mkdir -p "$dir"
+  exec 3>&1 1>&2   # stdout carries the main checkout alone
   git clone --bare "$url" "$dir/.bare"
   echo "gitdir: ./.bare" > "$dir/.git"
   # without this refspec, a bare clone sees no remote branch
@@ -359,8 +296,7 @@ wt_clone_command() {
   branch=$(git -C "$dir" symbolic-ref --short HEAD) || die "no default branch found"
   git -C "$dir" worktree add "${branch//\//-}" "$branch"   # path relative to $dir
   main=$dir/${branch//\//-}
-  echo "main checkout: $main"
-  echo "next: cd $main, load its environment, then wt setup"
+  echo "$main" >&3
 
 }
 
@@ -381,15 +317,16 @@ wt_checkout_command() {
       || die "branch '$branch' already exists on origin (wt checkout '$branch' takes it)"
     git rev-parse --verify --quiet "${from:=HEAD}^{commit}" >/dev/null || die "reference not found: $from"
   else
-    # already checked out: that worktree IS the answer, wherever it sits. Only
-    # its setup is left to (re)run, which is idempotent.
+    # already checked out: that worktree IS the answer, wherever it sits
     dir=$(wt_path "$branch")
-    [ -z "$dir" ] || { start_worktree "$dir"; exit 0; }
+    [ -z "$dir" ] || { echo "$dir"; exit 0; }
   fi
   # check before creating anything. A directory here is not our worktree (two
   # branch names can slugify to the same one): refusing is the only safe move.
   dir=$(new_dir "$branch")
   [ ! -e "$dir" ] || die "directory already exists: $dir"
+  # stdout carries the directory alone, for cd "$(wt checkout ...)"
+  exec 3>&1 1>&2
   if [ -n "$new" ]; then
     git worktree add --no-track -b "$branch" "$dir" "$from"
   elif git show-ref --verify --quiet "refs/heads/$branch"; then
@@ -401,19 +338,7 @@ wt_checkout_command() {
       || die "no branch '$branch' here or on origin (wt checkout -b makes a new one)"
     git worktree add --track -b "$branch" "$dir" "origin/$branch"
   fi
-  start_worktree "$dir"
-
-}
-
-# :command.function
-wt_setup_command() {
-
-  # src/setup_command.sh
-  # the hooks run at the root, even when wt is called from a subdirectory
-  cd "$(git rev-parse --show-toplevel)"
-  git symbolic-ref --quiet HEAD >/dev/null || die "detached HEAD"
-  [ -n "${WT_HOOK_SETUP:-}" ] || { echo "no WT_HOOK_SETUP: nothing to set up" >&2; exit 0; }
-  run_hook WT_HOOK_SETUP
+  echo "$dir" >&3
 
 }
 
@@ -430,10 +355,8 @@ wt_rm_command() {
   # check BEFORE destroying anything
   [ -n "$force" ] || [ -z "$(git -C "$dir" status --porcelain)" ] \
     || die "uncommitted changes in $dir (--force to lose them)"
-  ( cd "$dir" && exec_in wt remove-inside )
   cd "$(root_dir)"
   git worktree remove ${force:+"$force"} "$dir"
-  [ -z "${WT_HOOK_PRUNE:-}" ] || run_hook WT_HOOK_PRUNE || echo "to do by hand: $WT_HOOK_PRUNE" >&2
 
 }
 
@@ -442,17 +365,6 @@ wt_ls_command() {
 
   # src/ls_command.sh
   git worktree list
-
-}
-
-# :command.function
-wt_remove_inside_command() {
-
-  # src/remove_inside_command.sh
-  # runs inside the worktree being removed, hence with ITS variables
-  [ -n "${WT_HOOK_TEARDOWN:-}" ] || exit 0
-  # a failure aborts wt rm: the worktree stays, with its resources
-  run_hook WT_HOOK_TEARDOWN
 
 }
 
@@ -502,13 +414,6 @@ parse_requirements() {
       shift $#
       ;;
 
-    setup)
-      action="setup"
-      shift
-      wt_setup_parse_requirements "$@"
-      shift $#
-      ;;
-
     rm)
       action="rm"
       shift
@@ -520,13 +425,6 @@ parse_requirements() {
       action="ls"
       shift
       wt_ls_parse_requirements "$@"
-      shift $#
-      ;;
-
-    remove-inside)
-      action="remove-inside"
-      shift
-      wt_remove_inside_parse_requirements "$@"
       shift $#
       ;;
 
@@ -767,66 +665,6 @@ wt_checkout_parse_requirements() {
 }
 
 # :command.parse_requirements
-wt_setup_parse_requirements() {
-  local key
-
-  # :command.fixed_flags_filter
-  while [[ $# -gt 0 ]]; do
-    key="$1"
-    case "$key" in
-      --help | -h)
-        long_usage=yes
-        wt_setup_usage
-        exit
-        ;;
-
-      *)
-        break
-        ;;
-
-    esac
-  done
-
-  # :command.command_filter
-  action="setup"
-
-  # :command.parse_requirements_while
-  while [[ $# -gt 0 ]]; do
-    key="$1"
-    case "$key" in
-
-      --)
-        shift
-        while [[ $# -gt 0 ]]; do
-          key="$1"
-          # :command.parse_requirements_case
-          # :command.parse_requirements_case_simple
-          printf "invalid argument: %s\n" "$key" >&2
-          exit 1
-
-        done
-        break
-        ;;
-
-      -?*)
-        printf "invalid option: %s\n" "$key" >&2
-        exit 1
-        ;;
-
-      *)
-        # :command.parse_requirements_case
-        # :command.parse_requirements_case_simple
-        printf "invalid argument: %s\n" "$key" >&2
-        exit 1
-
-        ;;
-
-    esac
-  done
-
-}
-
-# :command.parse_requirements
 wt_rm_parse_requirements() {
   local key
 
@@ -972,66 +810,6 @@ wt_ls_parse_requirements() {
 
 }
 
-# :command.parse_requirements
-wt_remove_inside_parse_requirements() {
-  local key
-
-  # :command.fixed_flags_filter
-  while [[ $# -gt 0 ]]; do
-    key="$1"
-    case "$key" in
-      --help | -h)
-        long_usage=yes
-        wt_remove_inside_usage
-        exit
-        ;;
-
-      *)
-        break
-        ;;
-
-    esac
-  done
-
-  # :command.command_filter
-  action="remove-inside"
-
-  # :command.parse_requirements_while
-  while [[ $# -gt 0 ]]; do
-    key="$1"
-    case "$key" in
-
-      --)
-        shift
-        while [[ $# -gt 0 ]]; do
-          key="$1"
-          # :command.parse_requirements_case
-          # :command.parse_requirements_case_simple
-          printf "invalid argument: %s\n" "$key" >&2
-          exit 1
-
-        done
-        break
-        ;;
-
-      -?*)
-        printf "invalid option: %s\n" "$key" >&2
-        exit 1
-        ;;
-
-      *)
-        # :command.parse_requirements_case
-        # :command.parse_requirements_case_simple
-        printf "invalid argument: %s\n" "$key" >&2
-        exit 1
-
-        ;;
-
-    esac
-  done
-
-}
-
 # :command.initialize
 initialize() {
   declare -g version="0.1.0"
@@ -1054,10 +832,8 @@ run() {
   case "$action" in
     "clone") wt_clone_command ;;
     "checkout") wt_checkout_command ;;
-    "setup") wt_setup_command ;;
     "rm") wt_rm_command ;;
     "ls") wt_ls_command ;;
-    "remove-inside") wt_remove_inside_command ;;
   esac
 }
 
