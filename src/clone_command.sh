@@ -5,6 +5,7 @@ local url=${args[url]} dir=${args[dir]:-} branch main
 [ -n "$dir" ] || die "no directory name in the url: $url"
 [ ! -e "$dir" ] || [ -z "$(ls -A "$dir")" ] || die "directory is not empty: $dir"
 mkdir -p "$dir"
+exec 3>&1 1>&2   # stdout carries the main checkout alone
 git clone --bare "$url" "$dir/.bare"
 echo "gitdir: ./.bare" > "$dir/.git"
 # without this refspec, a bare clone sees no remote branch
@@ -13,5 +14,4 @@ git -C "$dir" fetch --all
 branch=$(git -C "$dir" symbolic-ref --short HEAD) || die "no default branch found"
 git -C "$dir" worktree add "${branch//\//-}" "$branch"   # path relative to $dir
 main=$dir/${branch//\//-}
-echo "main checkout: $main"
-echo "next: cd $main, load its environment, then wt setup"
+echo "$main" >&3

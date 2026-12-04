@@ -1,6 +1,6 @@
 # mise + Caddy + Postgres
 
-One complete answer to `wt`'s two hooks: mise daemons per worktree, Caddy
+One complete way to set up and tear down `wt`'s worktrees: mise daemons per worktree, Caddy
 serving `https://<branch>.<app>.<domain>`, one Postgres database per branch.
 
     https://<branch>.<app>.my-project.test
@@ -78,7 +78,7 @@ suit you, plus `NODE_EXTRA_CA_CERTS` with the absolute path of Caddy's
 Copy the contents of `examples/mise-caddy-postgres/` (`mise.toml`,
 `AGENTS.md`, and `dev/` for the demo) to the root of your project, plus the
 `.gitignore` line, merging with what you have. Then **commit, and run `mise
-trust` and `wt setup` in the main checkout.**
+trust` and `mise run app:setup` in the main checkout.**
 
 Everything is configured in `mise.toml`; `wt` holds only the logic. Adapt
 `project` and `namespace` (same value, no dot: they name the pitchfork
@@ -86,17 +86,18 @@ namespace), `domain` (the URL suffix), the daemons, `app:setup` and
 `app:teardown`. To add an application: its `_DOMAIN` / `_URL`, its daemon, its
 block in `caddy:routes`, and a `-u NAME_PORT` in every application's command.
 
-Here the four variables are mise tasks:
+Use the two `wt:` tasks instead of `wt` itself, from any checkout:
 
-| variable | value here |
+| task | does |
 | --- | --- |
-| `WT_HOOK_SETUP` | `mise run app:setup` — `db:create`, dependencies, `daemons start apps`, `caddy:reload`, then prints the URLs |
-| `WT_HOOK_TEARDOWN` | `mise run app:teardown` — `daemons stop` (failure tolerated: nothing may ever have started), then `db:drop` |
-| `WT_EXEC` | `mise trust --quiet && mise exec --` |
-| `WT_HOOK_PRUNE` | `mise --yes daemons prune; mise run caddy:reload` |
+| `mise run wt:checkout [-b] <branch> [--from <ref>]` | `wt checkout`, `mise trust`, then `app:setup` in the worktree: `db:create`, dependencies, `daemons start apps`, `caddy:reload`, then the URLs |
+| `mise run wt:rm <branch> [--force]` | refuses the main checkout and uncommitted changes, `app:teardown` in the worktree (`daemons stop`, failure tolerated, then `db:drop`), `wt rm`, then `daemons prune` and `caddy:reload` |
+
+After a machine restart, or a failed setup: `mise run app:setup` in the
+worktree.
 
 `APP_BRANCH`, `DATABASE_URL`, `FRONT_URL` and the rest are also in `mise.toml`,
-for the applications and the hooks — `wt` never reads them.
+for the applications and the tasks — `wt` never reads them.
 
 ## Postgres
 One instance per project, declared in its `mise.toml` (`[daemons.postgres]`),
@@ -110,7 +111,7 @@ A project with no database keeps `wt` as is: drop `[daemons.postgres]`, the
 
 - `mise daemons stop` in the main checkout also stops Postgres, hence every
   worktree's database. Start it again with `mise run db:start`.
-- `mise daemons start apps` alone does not start Postgres — `wt setup` does.
+- `mise daemons start apps` alone does not start Postgres — `app:setup` does.
   Never run `mise daemons start` without an argument in a worktree.
 - `database ... does not exist` while Postgres starts is expected.
 
@@ -126,10 +127,10 @@ A project with no database keeps `wt` as is: drop `[daemons.postgres]`, the
 - Two branches whose slug collides (truncation past 63 characters, or a
   difference `slugify` erases) share a domain and a database. `wt` holds no
   state, so it reserves no name: the guards are in the tasks. `caddy:reload`
-  refuses a config with two identical site addresses, so the second `wt setup`
+  refuses a config with two identical site addresses, so the second `app:setup`
   fails loudly, and `db:drop` refuses to drop a database another worktree still
   resolves to.
-- `wt rm` runs `WT_HOOK_PRUNE` (`mise daemons prune`), which also cleans up the
+- `wt:rm` runs `mise daemons prune`, which also cleans up the
   state of other projects whose directory was deleted.
 - pitchfork has its own proxy, but its names are
   `<daemon>.<worktree>.<project>`; routing goes through Caddy instead, which

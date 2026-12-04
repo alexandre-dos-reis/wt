@@ -4,10 +4,10 @@ main=$(main_dir)
 dir=$(wt_path "$branch")
 [ -n "$dir" ] || die "no worktree for $branch"
 [ "$dir" != "$main" ] || die "refusing to remove the main checkout"
+# your shell would be left in a deleted directory
+case $PWD/ in "$dir"/*) die "you are inside $dir (cd out of it first)";; esac
 # check BEFORE destroying anything
 [ -n "$force" ] || [ -z "$(git -C "$dir" status --porcelain)" ] \
   || die "uncommitted changes in $dir (--force to lose them)"
-( cd "$dir" && exec_in wt remove-inside )
 cd "$(root_dir)"
 git worktree remove ${force:+"$force"} "$dir"
-[ -z "${WT_HOOK_PRUNE:-}" ] || run_hook WT_HOOK_PRUNE || echo "to do by hand: $WT_HOOK_PRUNE" >&2

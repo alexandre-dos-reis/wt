@@ -11,15 +11,16 @@ if [ -n "$new" ]; then
     || die "branch '$branch' already exists on origin (wt checkout '$branch' takes it)"
   git rev-parse --verify --quiet "${from:=HEAD}^{commit}" >/dev/null || die "reference not found: $from"
 else
-  # already checked out: that worktree IS the answer, wherever it sits. Only
-  # its setup is left to (re)run, which is idempotent.
+  # already checked out: that worktree IS the answer, wherever it sits
   dir=$(wt_path "$branch")
-  [ -z "$dir" ] || { start_worktree "$dir"; exit 0; }
+  [ -z "$dir" ] || { printf "next: cd %q\n" "$dir" >&2; echo "$dir"; exit 0; }
 fi
 # check before creating anything. A directory here is not our worktree (two
 # branch names can slugify to the same one): refusing is the only safe move.
 dir=$(new_dir "$branch")
 [ ! -e "$dir" ] || die "directory already exists: $dir"
+# stdout carries the directory alone, for cd "$(wt checkout ...)"
+exec 3>&1 1>&2
 if [ -n "$new" ]; then
   git worktree add --no-track -b "$branch" "$dir" "$from"
 elif git show-ref --verify --quiet "refs/heads/$branch"; then
@@ -31,4 +32,5 @@ else
     || die "no branch '$branch' here or on origin (wt checkout -b makes a new one)"
   git worktree add --track -b "$branch" "$dir" "origin/$branch"
 fi
-start_worktree "$dir"
+printf "next: cd %q\n" "$dir"   # on stderr: a hint for humans
+echo "$dir" >&3
