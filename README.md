@@ -69,8 +69,8 @@ candidates without descriptions: it has no way to display them.
   it.
 - `wt checkout -b` creates the branch instead, from `--from` (default `HEAD`),
   and refuses one that already exists, locally or on `origin`.
-- `wt rm` **keeps the git branch**, and refuses the main checkout and
-  uncommitted changes (unless `--force`).
+- `wt rm` **keeps the git branch**, and refuses the main checkout, the
+  worktree your shell is in, and uncommitted changes (unless `--force`).
 
 ## Setting a worktree up
 
