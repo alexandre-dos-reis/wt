@@ -19,7 +19,9 @@ git and bash.
     wt --help
 
 `clone` and `checkout` print the directory, alone, on standard output; git's
-own output goes to standard error. So `cd "$(wt checkout -b feat/x)"` works.
+own output goes to standard error, with the `cd` to type. So
+`cd "$(wt checkout -b feat/x)"` works too. `wt` cannot move your shell itself:
+a script's `cd` ends with the script.
 
 ## Completions
 

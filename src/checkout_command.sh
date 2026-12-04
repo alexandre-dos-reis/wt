@@ -13,7 +13,7 @@ if [ -n "$new" ]; then
 else
   # already checked out: that worktree IS the answer, wherever it sits
   dir=$(wt_path "$branch")
-  [ -z "$dir" ] || { echo "$dir"; exit 0; }
+  [ -z "$dir" ] || { printf "next: cd %q\n" "$dir" >&2; echo "$dir"; exit 0; }
 fi
 # check before creating anything. A directory here is not our worktree (two
 # branch names can slugify to the same one): refusing is the only safe move.
@@ -32,4 +32,5 @@ else
     || die "no branch '$branch' here or on origin (wt checkout -b makes a new one)"
   git worktree add --track -b "$branch" "$dir" "origin/$branch"
 fi
+printf "next: cd %q\n" "$dir"   # on stderr: a hint for humans
 echo "$dir" >&3
